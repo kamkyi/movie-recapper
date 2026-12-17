@@ -62,7 +62,7 @@ The system enforces these rules. Each one is a validator that blocks export, and
 
 | | Minimum |
 |---|---|
-| OS | Ubuntu 22.04 or 24.04 LTS, x86_64 |
+| OS | Ubuntu 22.04 or 24.04 LTS, x86_64; or macOS with Homebrew for development (see [macOS](#macos)) |
 | Python | 3.12 |
 | Node.js | 22 |
 | Media | FFmpeg built with libass and libx264 |
@@ -155,11 +155,22 @@ cd frontend && npm install && npm run dev
 
 ## macOS
 
-**Not supported yet.** `scripts/bootstrap.sh` uses `apt` and `systemd`, so it only runs on Ubuntu. Planned macOS support for development:
+**Supported for development.** On macOS, `scripts/bootstrap.sh` uses [Homebrew](https://brew.sh) in place of `apt`, and `brew services` in place of `systemd`. It needs no `sudo` and works with macOS's built-in bash 3.2.
 
-- A Homebrew path in the bootstrap script (`brew install ffmpeg postgresql redis icu4c`, started with `brew services`).
-- An Apple-GPU speech recognition backend (`mlx-whisper` or `whisper.cpp`) as an alternative to faster-whisper. faster-whisper has no GPU support on macOS.
-- `OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES` for Celery workers.
+```bash
+scripts/bootstrap.sh              # installs python@3.12, ffmpeg-full, postgresql@17, redis, icu4c, font-padauk
+nvm alias default 22 && nvm use 22
+```
+
+- The plain Homebrew `ffmpeg` formula has no libass, so the script installs `ffmpeg-full`. That formula and `postgresql@17` are keg-only, which means Homebrew doesn't put them on your `PATH`. The script uses them directly. To use them in your own shell, add this line to `~/.zshrc`:
+
+  ```bash
+  export PATH="$(brew --prefix)/opt/ffmpeg-full/bin:$(brew --prefix)/opt/postgresql@17/bin:$PATH"
+  ```
+
+- On macOS, libass may look fonts up through CoreText instead of fontconfig. The renderer should pass `fontsdir=assets/fonts` to the `subtitles` filter so that Pyidaungsu is always found.
+- Speech recognition runs on the CPU. An Apple-GPU backend (`mlx-whisper` or `whisper.cpp`) is planned as an alternative to faster-whisper, which has no GPU support on macOS.
+- Celery workers will need `OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES`.
 
 Renders and reference subtitle images will differ slightly between Ubuntu and macOS, because each uses different versions of FFmpeg and the font rendering libraries. Use one platform for final renders.
 

@@ -1,0 +1,63 @@
+# RecapForge local stack.
+#   docker compose up -d db redis          Postgres + Redis only (host development)
+#   docker compose run --rm app            build the image and run the environment checks
+#   docker compose run --rm app bash       shell inside the runtime image
+name: recapforge
+
+x-db-env: &db-env
+  POSTGRES_USER: ${POSTGRES_USER:-recapforge}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-recapforge}
+  POSTGRES_DB: ${POSTGRES_DB:-recapforge}
+
+services:
+  db:
+    image: postgres:17
+    environment: *db-env
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:8
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Runtime image. Becomes web + cpu/gpu/render workers once M1 adds the Django code.
+  app:
+    build: .
+    image: recapforge-app:dev
+    environment:
+      <<: *db-env
+      PGHOST: db
+      PGPORT: "5432"
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      DATABASE_URL: postgres://${POSTGRES_USER:-recapforge}:${POSTGRES_PASSWORD:-recapforge}@db:5432/${POSTGRES_DB:-recapforge}
+      REDIS_URL: redis://redis:6379/0
+      MEDIA_ROOT: /data/media
+    volumes:
+      - .:/app
+      - media:/data/media      # films and renders stay off the bind mount (faster)
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  redisdata:
+  media:
