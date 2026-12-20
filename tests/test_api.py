@@ -38,7 +38,15 @@ def test_system(client):
 def test_settings_show_marks_not_keys(client):
     data = client.get("/api/settings").json()
     assert data["llm"]["algorithm_only"] is True
-    assert all(set(p) == {"name", "title", "configured", "model"} for p in data["llm"]["providers"])
+    assert all(set(p) == {"name", "title", "configured", "model", "model_choice", "auto_model"}
+               for p in data["llm"]["providers"])
+    # Model choice per provider: pin one, then back to Auto.
+    p = client.put("/api/settings", json={"llm_models": {"gemini": "gemini-x-test"}}).json()
+    g = next(x for x in p["llm"]["providers"] if x["name"] == "gemini")
+    assert g["model_choice"] == "gemini-x-test" and g["model"] == "gemini-x-test"
+    p = client.put("/api/settings", json={"llm_models": {"gemini": "auto"}}).json()
+    assert next(x for x in p["llm"]["providers"] if x["name"] == "gemini")["model_choice"] == "auto"
+    assert client.put("/api/settings", json={"llm_models": {"nope": "x"}}).status_code == 400
     assert client.put("/api/settings", json={"llm_provider": "nope"}).status_code == 400
     assert client.put("/api/settings", json={"transcribe_engine": "whisper_cpp"}).json()["transcribe_engine"] == "whisper_cpp"
     client.put("/api/settings", json={"transcribe_engine": "auto"})

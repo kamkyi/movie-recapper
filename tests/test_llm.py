@@ -56,3 +56,14 @@ def test_nothing_configured_is_algorithm_only():
 
 def test_parse_json_fence():
     assert parse_json('```json\n{"a": 1}\n```') == {"a": 1}
+
+
+def test_auto_model_rank():
+    from recapper.llm.models import rank
+    gem = ["gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash-preview-09", "gemini-3-pro",
+           "gemini-3.5-flash-image", "gemini-3.0-flash"]
+    assert rank("gemini", gem) == "gemini-3.5-flash-lite"
+    assert rank("gemini", gem + ["gemini-3.5-flash"]) == "gemini-3.5-flash"
+    assert rank("gemini", ["gemini-3-pro"]) is None
+    assert rank("claude", ["claude-new", "claude-old"]) == "claude-new"
+    assert rank("openai", ["gpt-x"]) is None

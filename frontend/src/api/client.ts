@@ -159,7 +159,7 @@ export type LlmStatus = {
   priority: string[];
   active: string | null;
   algorithm_only: boolean;
-  providers: { name: string; title: string; configured: boolean; model: string }[];
+  providers: { name: string; title: string; configured: boolean; model: string; model_choice: string; auto_model: string }[];
 };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -233,7 +233,9 @@ export const api = {
     request<{ saved: number; changed: number[]; archived: string | null }>(`/api/projects/${slug}/narration`, json("PUT", { lines })),
   results: (slug: string) => request<Results>(`/api/projects/${slug}/results`),
   settings: () => request<SettingsView>("/api/settings"),
-  saveSettings: (body: { llm_provider?: string; transcribe_engine?: string }) =>
+  providerModels: (provider: string) =>
+    request<{ models: string[]; choice: string; auto_model: string }>(`/api/settings/models/${provider}`),
+  saveSettings: (body: { llm_provider?: string; transcribe_engine?: string; llm_models?: Record<string, string> }) =>
     request<SettingsView>("/api/settings", json("PUT", body)),
   testLlm: (provider?: string) =>
     request<{ ok: boolean; provider?: string; model?: string; reply?: string; error?: string; fell_back_from?: string[] }>(

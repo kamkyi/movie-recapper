@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from recapper.core import db
 from recapper.core.config import get_settings
+from recapper.llm import models as llm_models
 from recapper.llm.base import LLMError, Provider
 from recapper.llm.claude import ClaudeProvider
 from recapper.llm.gemini import GeminiProvider
@@ -51,7 +52,9 @@ def status() -> dict:
         "priority": priority(),
         "active": cands[0].name if cands else None,
         "algorithm_only": not cands,
-        "providers": [{"name": p.name, "title": p.title, "configured": p.configured(), "model": p.model()}
+        "providers": [{"name": p.name, "title": p.title, "configured": p.configured(), "model": p.model(),
+                       "model_choice": llm_models.pinned(p.name) or "auto",
+                       "auto_model": llm_models.auto_model(p.name)}
                       for p in PROVIDERS.values()],
     }
 
@@ -77,11 +80,22 @@ def complete(system: str, user: str, json_schema: dict | None = None, *, effort:
         raise LLMError("No LLM is configured (Algorithm only mode). Add an API key in Settings.")
     errors = []
     for p in cands:
-        try:
-            text = (p.complete(system, user, json_schema, effort=effort, max_tokens=max_tokens, images=images)
+        def call():
+            return (p.complete(system, user, json_schema, effort=effort, max_tokens=max_tokens, images=images)
                     if images else p.complete(system, user, json_schema, effort=effort, max_tokens=max_tokens))
-            return Reply(text, p.name, p.model(), errors)
+        try:
+            return Reply(call(), p.name, p.model(), errors)
         except LLMError as e:
+            failed = p.model()
+            # On Auto, a retired model (HTTP 404) is swapped for the newest one the provider offers.
+            if "HTTP 404" in str(e) and providers is None and not llm_models.pinned(p.name):
+                new = llm_models.heal(p.name, failed)
+                if new:
+                    log.warning("LLM %s: model %s is gone, switching Auto to %s", p.name, failed, new)
+                    try:
+                        return Reply(call(), p.name, p.model(), errors + [f"{p.name}: {failed} unavailable, switched to {new}"])
+                    except LLMError as e2:
+                        e = e2
             log.warning("LLM %s failed: %s", p.name, e)
             errors.append(f"{p.name}: {e}")
     raise LLMError("All LLM providers failed: " + " | ".join(errors))

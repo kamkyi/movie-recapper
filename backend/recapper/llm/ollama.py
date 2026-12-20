@@ -6,6 +6,7 @@ import base64
 import httpx
 
 from recapper.core.config import get_settings
+from recapper.llm import models as llm_models
 from recapper.llm.base import LLMError
 
 _reach_cache: dict[str, tuple[float, bool]] = {}
@@ -34,7 +35,7 @@ class OllamaProvider:
         return ok
 
     def model(self) -> str:
-        return get_settings().ollama_model
+        return llm_models.effective("ollama")
 
     @property
     def vision(self) -> bool:

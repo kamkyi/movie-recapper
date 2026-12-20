@@ -9,6 +9,7 @@ node_modules/
 __pycache__/
 *.pyc
 .DS_Store
+._*
 .pytest_cache/
 
 # Large local files: models and per-project media are never committed

@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     llm_priority: str = "claude,openai,gemini,ollama"
     claude_model: str = "claude-opus-5-5"
     openai_model: str = "gpt-4.1"
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     ollama_model: str = "llama3.2:3b"
 
     recap_port: int = 8765

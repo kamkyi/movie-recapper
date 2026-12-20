@@ -51,12 +51,13 @@ export default function Settings() {
               <div key={p.name} className="flex items-center justify-between rounded border border-zinc-800 px-3 py-2">
                 <div>
                   <div>{p.title}</div>
-                  <div className="text-xs text-zinc-500">{p.model} · no key needed</div>
+                  <ModelPicker provider={p} onChange={apply} />
+                  <div className="text-xs text-zinc-500">no key needed</div>
                 </div>
                 <span className={`text-xs ${p.configured ? "text-emerald-400" : "text-zinc-500"}`}>{p.configured ? "● running" : "not running"}</span>
               </div>
             ) : (
-              <KeyRow key={p.name} name={p.name} title={p.title} model={p.model} info={keys[p.name]} onChange={apply}
+              <KeyRow key={p.name} provider={p} info={keys[p.name]} onChange={apply}
                 onTest={() => runTest(p.name)} testing={testing} />
             ),
           )}
@@ -131,10 +132,60 @@ export default function Settings() {
   );
 }
 
-function KeyRow({ name, title, model, info, onChange, onTest, testing }: {
-  name: string; title: string; model: string; info?: KeyInfo;
+type ProviderStatus = LlmStatus["providers"][number];
+
+/** Model choice for one provider: Auto, or one of the models the provider lists. */
+function ModelPicker({ provider, onChange }: { provider: ProviderStatus; onChange: (s: SettingsView) => void }) {
+  const [models, setModels] = useState<string[] | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const load = () => {
+    if (models !== null || loading || !provider.configured) return;
+    setLoading(true);
+    api.providerModels(provider.name)
+      .then((r) => setModels(r.models))
+      .catch(() => setModels([]))
+      .finally(() => setLoading(false));
+  };
+  const choose = async (model: string) => {
+    setError("");
+    try {
+      onChange(await api.saveSettings({ llm_models: { [provider.name]: model } }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const choice = provider.model_choice;
+  const list = models ?? [];
+  return (
+    <div>
+      <select
+        className="mt-1 max-w-[16rem] rounded border border-zinc-800 bg-zinc-900 px-1 py-0.5 text-xs text-zinc-300"
+        value={choice}
+        disabled={!provider.configured}
+        onFocus={load}
+        onMouseDown={load}
+        onChange={(e) => choose(e.target.value)}
+        title="Which model this provider uses"
+      >
+        <option value="auto">Auto ({provider.auto_model})</option>
+        {choice !== "auto" && !list.includes(choice) && <option value={choice}>{choice}</option>}
+        {list.map((m) => (
+          <option key={m} value={m}>{m}</option>
+        ))}
+        {loading && <option disabled>Loading models…</option>}
+        {models !== null && list.length === 0 && <option disabled>Couldn't list models</option>}
+      </select>
+      {error && <div className="text-xs text-red-400">{error}</div>}
+    </div>
+  );
+}
+
+function KeyRow({ provider, info, onChange, onTest, testing }: {
+  provider: ProviderStatus; info?: KeyInfo;
   onChange: (s: SettingsView) => void; onTest: () => void; testing: boolean;
 }) {
+  const { name, title } = provider;
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -158,9 +209,9 @@ function KeyRow({ name, title, model, info, onChange, onTest, testing }: {
   return (
     <div className="rounded border border-zinc-800 px-3 py-2">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="w-44">
+        <div className="w-56">
           <div>{title}</div>
-          <div className="text-xs text-zinc-500">{model}</div>
+          <ModelPicker provider={provider} onChange={onChange} />
         </div>
         <span className={`text-xs ${info?.set ? "text-emerald-400" : "text-zinc-500"}`}>
           {info?.set ? `● set (${info.hint}) · ${info.source}` : "no key"}

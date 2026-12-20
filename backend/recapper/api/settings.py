@@ -3,6 +3,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 from recapper.core import db, secrets
+from recapper.llm import models as llm_models
 from recapper.llm import registry
 from recapper.llm.base import LLMError
 from recapper.pipeline.transcribe import engines
@@ -13,6 +14,7 @@ router = APIRouter(prefix="/api/settings", tags=["settings"])
 class SettingsIn(BaseModel):
     llm_provider: str | None = None        # auto | claude | openai | gemini | ollama
     transcribe_engine: str | None = None   # auto | whisper_cpp | mlx | faster_whisper | openai
+    llm_models: dict[str, str] | None = None  # provider -> model name, or "auto"
 
 
 PROVIDER_KEYS = {"claude": "anthropic_api_key", "openai": "openai_api_key", "gemini": "gemini_api_key"}
@@ -44,11 +46,29 @@ async def put_settings(body: SettingsIn) -> dict:
         if body.llm_provider != "auto" and body.llm_provider not in registry.PROVIDERS:
             raise HTTPException(400, f"Unknown provider {body.llm_provider}")
         db.set_setting("llm_provider", body.llm_provider)
+    if body.llm_models:
+        for prov, model in body.llm_models.items():
+            if prov not in registry.PROVIDERS:
+                raise HTTPException(400, f"Unknown provider {prov}")
+            model = model.strip()
+            if not model or any(c.isspace() for c in model):
+                raise HTTPException(400, "Bad model name")
+            llm_models.set_choice(prov, model)
     if body.transcribe_engine is not None:
         if body.transcribe_engine != "auto" and body.transcribe_engine not in engines.all_engines():
             raise HTTPException(400, f"Unknown engine {body.transcribe_engine}")
         db.set_setting("transcribe_engine", body.transcribe_engine)
     return await get_settings_view()
+
+
+@router.get("/models/{provider}")
+async def provider_models(provider: str) -> dict:
+    """The models this provider offers (asked live from the provider, cached for 10 minutes)."""
+    if provider not in registry.PROVIDERS:
+        raise HTTPException(400, f"Unknown provider {provider}")
+    found = await run_in_threadpool(llm_models.list_models, provider)
+    return {"models": found, "choice": llm_models.pinned(provider) or "auto",
+            "auto_model": llm_models.auto_model(provider)}
 
 
 class KeyIn(BaseModel):

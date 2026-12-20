@@ -322,12 +322,19 @@ You can set keys for one or more providers. The app picks a provider automatical
 |---|---|:-:|
 | Claude (Anthropic) | `claude-opus-5-5` | ✓ |
 | OpenAI | `gpt-4.1` | ✓ |
-| Gemini (Google) | `gemini-2.5-flash` | ✓ |
+| Gemini (Google) | `gemini-3.5-flash-lite` | ✓ |
 | Ollama (local) | `llama3.2:3b` | only vision models (llava, gemma3, qwen-vl…) |
 
 - **Auto** (default): uses the first configured provider in `LLM_PRIORITY` order. If a call fails (bad key, no credit, network error), it tries the next one.
 - **Pinned**: choose a single provider on the Settings page. It is used alone, with no fallback.
 - **Algorithm only**: with no provider configured, the app still produces a highlight recap, without narration.
+
+**Choosing a model:** each provider on the Settings page has a model menu, filled from the provider's own list of models.
+
+| Choice | What it does |
+|---|---|
+| **Auto** (default) | Uses the model from `.env` (`GEMINI_MODEL` and so on). If the provider says that model is gone (HTTP 404, for example when Google retires a Gemini model), the app picks the newest stable model from the provider's list, remembers it and retries. This works for Gemini and Claude. For OpenAI and Ollama, pick a model by hand. |
+| A model name | Always uses that model, with no switching. |
 
 **Adding a key:** open **Settings**, paste the key, and click **Save**. The app sends one tiny test request to confirm the key works. Keys in `.env` also work. A key saved in Settings takes precedence.
 
@@ -478,6 +485,8 @@ The tests use a temporary data folder and an in-memory key store, so they never 
 |---|---|
 | Can't find the address of the dashboard | Look for the green *dashboard is running* box in the Terminal: it shows the URL and port |
 | `address already in use` on port 8765 | `./recap.sh` now moves to the next free port by itself. To free 8765: `lsof -ti tcp:8765 \| xargs kill` |
+| LLM test: `HTTP 404 ... model ... is no longer available` | The provider retired that model. Set the model menu in Settings to **Auto** (it switches by itself) or pick a newer model |
+| Story tab has no narrative | The story steps haven't run, or failed because the LLM failed. Fix the LLM (Settings → **Test**), then click **Scan & analyze** again. Finished steps such as the transcript are reused |
 | `FileNotFoundError: Face model not found in .../models/face` | The face model is missing: run `./build-no-cache.sh --models`, or use the face `curl` line in [Models](#models). No restart needed |
 | `ImportError` / `ModuleNotFoundError` when the server starts | Installed packages are broken or from another system: run `./build-no-cache.sh` |
 | Moved the drive to the other computer and the dashboard won't build | Run `./build-no-cache.sh` |

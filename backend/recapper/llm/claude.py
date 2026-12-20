@@ -4,7 +4,7 @@ import base64
 import anthropic
 
 from recapper.core import secrets
-from recapper.core.config import get_settings
+from recapper.llm import models as llm_models
 from recapper.llm.base import LLMError
 
 # Models that accept the server-side refusal fallback (fallbacks="default").
@@ -23,7 +23,7 @@ class ClaudeProvider:
         return self._key() is not None
 
     def model(self) -> str:
-        return get_settings().claude_model
+        return llm_models.effective("claude")
 
     def complete(self, system: str, user: str, json_schema: dict | None = None,
                  effort: str = "medium", max_tokens: int = 16000,

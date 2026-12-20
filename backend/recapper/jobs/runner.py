@@ -130,7 +130,10 @@ class JobRunner:
                 return None
             runs = list(s.exec(select(db.StepRun).where(db.StepRun.job_id == job_id)
                                .order_by(db.StepRun.position)))
-        left = [r.name for r in runs if r.status in ("stopped", "failed", "queued", "cancelled")]
+        # A step marked "skipped" without finishing never ran because an earlier step failed:
+        # it must run on continue too. (A step that skipped itself has finished_at set.)
+        left = [r.name for r in runs if r.status in ("stopped", "failed", "queued", "cancelled")
+                or (r.status == "skipped" and r.finished_at is None)]
         if not left:
             return None
         params = json.loads(job.params_json or "{}")
