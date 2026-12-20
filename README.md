@@ -437,16 +437,19 @@ Each project folder `data/projects/<slug>/` contains:
 
 The app uses model files that are already on disk and **never downloads models by itself**.
 
-| Model | Location |
-|---|---|
-| whisper.cpp large-v3-turbo | `models/whisper/ggml-large-v3-turbo.bin` |
-| Silero VAD | `models/vad/ggml-silero-v5.1.2.bin` |
-| MediaPipe face detector | `models/face/blaze_face_full_range.tflite` |
-| mlx-whisper / faster-whisper small | `~/.cache/huggingface` (used when those extras are installed) |
+| Model | Location | Size | Needed for |
+|---|---|---|---|
+| whisper.cpp large-v3-turbo | `models/whisper/ggml-large-v3-turbo.bin` | ~1.6 GB | Local transcription |
+| Silero VAD | `models/vad/ggml-silero-v5.1.2.bin` | ~1 MB | Skipping silence during transcription |
+| MediaPipe face detector | `models/face/blaze_face_full_range.tflite` | ~1 MB | Face-focused crop (Look preview, reframe) |
+| mlx-whisper / faster-whisper small | `~/.cache/huggingface` (used when those extras are installed) | | Optional engines |
+
+The files in `models/` live on the drive, and the same files work on both Mac and Ubuntu, so you download them only once.
 
 To download the missing ones in one go, run `./build-no-cache.sh --models`. Or by hand:
 
 ```bash
+mkdir -p models/whisper models/vad models/face
 curl -L -o models/whisper/ggml-large-v3-turbo.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
 curl -L -o models/vad/ggml-silero-v5.1.2.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin
 curl -L -o models/face/blaze_face_full_range.tflite https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_full_range/float16/latest/blaze_face_full_range.tflite
@@ -475,6 +478,7 @@ The tests use a temporary data folder and an in-memory key store, so they never 
 |---|---|
 | Can't find the address of the dashboard | Look for the green *dashboard is running* box in the Terminal: it shows the URL and port |
 | `address already in use` on port 8765 | `./recap.sh` now moves to the next free port by itself. To free 8765: `lsof -ti tcp:8765 \| xargs kill` |
+| `FileNotFoundError: Face model not found in .../models/face` | The face model is missing: run `./build-no-cache.sh --models`, or use the face `curl` line in [Models](#models). No restart needed |
 | `ImportError` / `ModuleNotFoundError` when the server starts | Installed packages are broken or from another system: run `./build-no-cache.sh` |
 | Moved the drive to the other computer and the dashboard won't build | Run `./build-no-cache.sh` |
 | "Copyright text needs an ffmpeg with libass" | `brew install ffmpeg-full`. It is used only for steps that draw text |
