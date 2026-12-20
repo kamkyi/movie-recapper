@@ -1,0 +1,94 @@
+from fastapi import APIRouter, HTTPException
+from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel
+
+from recapper.core import db, secrets
+from recapper.llm import registry
+from recapper.llm.base import LLMError
+from recapper.pipeline.transcribe import engines
+
+router = APIRouter(prefix="/api/settings", tags=["settings"])
+
+
+class SettingsIn(BaseModel):
+    llm_provider: str | None = None        # auto | claude | openai | gemini | ollama
+    transcribe_engine: str | None = None   # auto | whisper_cpp | mlx | faster_whisper | openai
+
+
+PROVIDER_KEYS = {"claude": "anthropic_api_key", "openai": "openai_api_key", "gemini": "gemini_api_key"}
+
+
+def keys_view() -> dict:
+    """Which keys are set and where from. Never the key itself: only its last 4 characters."""
+    return {
+        "backend": secrets.backend_label(),
+        "keys": {prov: {"set": secrets.get(name) is not None, "hint": secrets.hint(name),
+                        "source": secrets.source(name), "saved": secrets.saved(name) is not None}
+                 for prov, name in PROVIDER_KEYS.items()},
+    }
+
+
+@router.get("")
+async def get_settings_view() -> dict:
+    return {
+        "llm": await run_in_threadpool(registry.status),
+        **(await run_in_threadpool(keys_view)),
+        "transcribe_engine": db.get_setting("transcribe_engine", "auto"),
+        "engines": [e.__dict__ for e in await run_in_threadpool(engines.describe)],
+    }
+
+
+@router.put("")
+async def put_settings(body: SettingsIn) -> dict:
+    if body.llm_provider is not None:
+        if body.llm_provider != "auto" and body.llm_provider not in registry.PROVIDERS:
+            raise HTTPException(400, f"Unknown provider {body.llm_provider}")
+        db.set_setting("llm_provider", body.llm_provider)
+    if body.transcribe_engine is not None:
+        if body.transcribe_engine != "auto" and body.transcribe_engine not in engines.all_engines():
+            raise HTTPException(400, f"Unknown engine {body.transcribe_engine}")
+        db.set_setting("transcribe_engine", body.transcribe_engine)
+    return await get_settings_view()
+
+
+class KeyIn(BaseModel):
+    provider: str
+    key: str
+
+
+@router.put("/keys")
+async def save_key(body: KeyIn) -> dict:
+    name = PROVIDER_KEYS.get(body.provider)
+    if not name:
+        raise HTTPException(400, f"Unknown provider {body.provider}")
+    key = body.key.strip()
+    if len(key) < 10 or any(c.isspace() for c in key):
+        raise HTTPException(400, "That doesn't look like an API key")
+    await run_in_threadpool(secrets.set, name, key)
+    return await get_settings_view()
+
+
+@router.delete("/keys/{provider}")
+async def delete_key(provider: str) -> dict:
+    name = PROVIDER_KEYS.get(provider)
+    if not name:
+        raise HTTPException(400, f"Unknown provider {provider}")
+    await run_in_threadpool(secrets.delete, name)
+    return await get_settings_view()
+
+
+@router.post("/llm/test")
+async def test_llm(provider: str | None = None) -> dict:
+    """Send one tiny request through the same auto-pick and fallback path the pipeline uses.
+    With ?provider=gemini, test only that provider."""
+    if provider and provider not in registry.PROVIDERS:
+        raise HTTPException(400, f"Unknown provider {provider}")
+    try:
+        reply = await run_in_threadpool(
+            lambda: registry.complete("You are a connection test.", "Reply with the single word OK.",
+                                      effort="low", max_tokens=2048, chosen=provider)
+        )
+    except LLMError as e:
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "provider": reply.provider, "model": reply.model,
+            "reply": reply.text.strip()[:200], "fell_back_from": reply.errors}

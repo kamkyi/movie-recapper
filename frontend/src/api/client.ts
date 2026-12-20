@@ -1,0 +1,301 @@
+export type StepRun = {
+  id: number;
+  name: string;
+  title: string;
+  status: "queued" | "running" | "done" | "failed" | "skipped" | "stopped" | "cancelled";
+  progress: number;
+  message: string;
+  started_at?: string | null;
+  finished_at?: string | null;
+};
+
+export type Job = {
+  id: number;
+  project_id: number;
+  status: "queued" | "running" | "paused" | "done" | "failed" | "stopped" | "cancelled";
+  error: string | null;
+  params: Record<string, unknown>;
+  created_at: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
+  steps: StepRun[];
+};
+
+export type AudioTrack = {
+  index: number;
+  codec: string;
+  channels: number;
+  sample_rate: number;
+  language: string | null;
+  title: string | null;
+};
+
+export type Project = {
+  id: number;
+  slug: string;
+  name: string;
+  source_path: string;
+  meta: {
+    duration?: number;
+    size?: number;
+    video?: { codec: string; width: number; height: number; fps: number } | null;
+    audio?: AudioTrack[];
+    language?: string;
+    transcribed_with?: string;
+  };
+  cloud_chunks: number;
+  files: Record<string, string>;
+  counts: Record<string, number>;
+  config: Record<string, unknown>;
+  has_thumb: boolean;
+  has_narration_text: boolean;
+  has_plan: boolean;
+  has_scenes: boolean;
+  has_story_check: boolean;
+  has_stranger_read: boolean;
+  has_preview: boolean;
+  has_final: boolean;
+  source_inside: boolean;
+  job: { id: number; status: string; kind: "analyze" | "render" } | null;
+  stage: "new" | "analyzing" | "ready" | "rendering" | "done";
+};
+
+export type KeyInfo = { set: boolean; hint: string | null; source: string | null; saved: boolean };
+export type SettingsView = {
+  llm: LlmStatus;
+  transcribe_engine: string;
+  engines: EngineInfo[];
+  backend: string;
+  keys: Record<string, KeyInfo>;
+};
+export type LogoInfo = { project_logo: boolean; default_logo: boolean; has_logo: boolean; animated: boolean };
+export type DeleteInfo = { folder: string; folder_bytes: number; source: string; source_inside: boolean; source_bytes: number };
+export type ExportResult = { ok: boolean; path?: string; bytes?: number; cancelled?: boolean; need_path?: boolean; error?: string };
+type Steps = { name: string; title: string }[];
+
+export type Segment = {
+  index: number;
+  name?: string;
+  start: number;
+  end: number;
+  act?: string;
+  beat?: string;
+  why?: string;
+  narration?: string;
+  part?: string | null;
+  voice?: string | null;
+};
+
+export type Outline = {
+  title: string;
+  logline: string;
+  setup: string;
+  problem: string;
+  turn: string;
+  ending: string;
+  characters: { name: string; role: string }[];
+};
+
+export type StoryCheck = {
+  complete: boolean;
+  score: number;
+  language: string;
+  summary: string;
+  gaps: { start: string; end: string; reason: string }[];
+  advice: string;
+  checked_by?: string;
+};
+
+export type StrangerRead = {
+  makes_sense: boolean;
+  score: number;
+  story_as_understood: string;
+  confusing: { clip: number; issue: string }[];
+  suggestions: string[];
+  read_by?: string;
+};
+
+export type Quality = {
+  lines: number;
+  duration: number;
+  coverage: number;
+  speech_seconds: number;
+  holes: [number, number][];
+  repeats: { start: number; text: string }[];
+  suspicious: { start: number; text: string }[];
+  score: number;
+};
+
+export type StoryData = {
+  llm: LlmStatus;
+  vision_ready: boolean;
+  quality: Quality | null;
+  scene_notes: { by: string; count: number; notes: { scene: number; start: number; end: number; what: string }[] } | null;
+  story_check: StoryCheck | null;
+  plan: { mode: string; planned_by: string; outline: Outline | null; segments: Segment[]; notes: string[] } | null;
+  stranger_read: StrangerRead | null;
+  scenes: { count: number; sample: { start: number; end: number; frame?: string }[] };
+  narration: string[];
+  clips: { start: string; end: string; name: string }[];
+};
+
+export type Results = {
+  segments: Segment[];
+  final: string | null;
+  preview: string | null;
+  outline: Outline | null;
+  mode: string | null;
+  stranger_read: StrangerRead | null;
+};
+
+export type Config = Record<string, string | number | boolean>;
+
+export type Cue = { start: number; end: number; text: string };
+
+export type EngineInfo = { name: string; title: string; available: boolean; detail: string };
+
+export type LlmStatus = {
+  mode: string;
+  priority: string[];
+  active: string | null;
+  algorithm_only: boolean;
+  providers: { name: string; title: string; configured: boolean; model: string }[];
+};
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, init);
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      detail = (await res.json()).detail ?? detail;
+    } catch {
+      /* not JSON */
+    }
+    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+  }
+  return res.json() as Promise<T>;
+}
+
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+export const api = {
+  projects: () => request<Project[]>("/api/projects"),
+  project: (slug: string) => request<Project>(`/api/projects/${slug}`),
+  register: (path: string, name?: string) => request<Project>("/api/projects/register", json("POST", { path, name })),
+  upload: (file: File, name: string) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("name", name);
+    return request<Project>("/api/projects/upload", { method: "POST", body: form });
+  },
+  jobs: (slug: string) => request<Job[]>(`/api/projects/${slug}/jobs`),
+  startJob: (slug: string, steps: string[], params: Record<string, unknown> = {}) =>
+    request<Job>(`/api/projects/${slug}/jobs`, json("POST", { steps, params })),
+  cancelJob: (slug: string, id: number) => request<{ cancelled: boolean }>(`/api/projects/${slug}/jobs/${id}/cancel`, { method: "POST" }),
+  jobAction: (slug: string, id: number, action: "pause" | "resume" | "stop" | "continue") =>
+    request<Record<string, unknown>>(`/api/projects/${slug}/jobs/${id}/${action}`, { method: "POST" }),
+  deleteInfo: (slug: string) => request<DeleteInfo>(`/api/projects/${slug}/delete-info`),
+  deleteProject: (slug: string, deleteSource: boolean) =>
+    request<{ deleted: string; freed_bytes: number; removed_source: boolean }>(
+      `/api/projects/${slug}?delete_source=${deleteSource}`, { method: "DELETE" }),
+  exportRecap: (slug: string, which: "final" | "preview", dest?: string) =>
+    request<ExportResult>(`/api/projects/${slug}/export`, json("POST", { which, dest })),
+  reveal: (slug: string, path: string) => request<{ ok: boolean }>(`/api/projects/${slug}/export/reveal`, json("POST", { path })),
+  lookPreview: async (slug: string, t: number, options: Config, signal?: AbortSignal): Promise<string> => {
+    const res = await fetch(`/api/projects/${slug}/look/preview`, { ...json("POST", { t, options }), signal });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail ?? res.statusText);
+    return URL.createObjectURL(await res.blob());
+  },
+  lookClip: (slug: string, t: number, options: Config) =>
+    request<{ clip: string }>(`/api/projects/${slug}/look/preview`, json("POST", { t, seconds: 5, options })),
+  uploadLogo: (slug: string, file: File, asDefault: boolean) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<LogoInfo>(`/api/projects/${slug}/logo?as_default=${asDefault}`, { method: "POST", body: form });
+  },
+  logoInfo: (slug: string) => request<LogoInfo>(`/api/projects/${slug}/logo/info`),
+  deleteLogo: (slug: string) => request<LogoInfo>(`/api/projects/${slug}/logo`, { method: "DELETE" }),
+  saveKey: (provider: string, key: string) => request<SettingsView>("/api/settings/keys", json("PUT", { provider, key })),
+  deleteKey: (provider: string) => request<SettingsView>(`/api/settings/keys/${provider}`, { method: "DELETE" }),
+  srt: (slug: string) => request<{ file: string | null; cues: Cue[] }>(`/api/projects/${slug}/srt`),
+  saveSrt: (slug: string, cues: Cue[]) => request<{ saved: number }>(`/api/projects/${slug}/srt`, json("PUT", cues)),
+  system: () => request<SystemInfo>("/api/system"),
+  pipelines: () => request<{ full: Steps; preview: Steps; analyze: Steps; recap: Steps }>("/api/pipelines"),
+  config: (slug: string) => request<{ defaults: Config; config: Config; effective: Config }>(`/api/projects/${slug}/config`),
+  saveConfig: (slug: string, body: Config) =>
+    request<{ defaults: Config; config: Config; effective: Config }>(`/api/projects/${slug}/config`, json("PUT", body)),
+  story: (slug: string) => request<StoryData>(`/api/projects/${slug}/story`),
+  saveNarration: (slug: string, lines: string[]) =>
+    request<{ saved: number; changed: number[]; archived: string | null }>(`/api/projects/${slug}/narration`, json("PUT", { lines })),
+  results: (slug: string) => request<Results>(`/api/projects/${slug}/results`),
+  settings: () => request<SettingsView>("/api/settings"),
+  saveSettings: (body: { llm_provider?: string; transcribe_engine?: string }) =>
+    request<SettingsView>("/api/settings", json("PUT", body)),
+  testLlm: (provider?: string) =>
+    request<{ ok: boolean; provider?: string; model?: string; reply?: string; error?: string; fell_back_from?: string[] }>(
+      `/api/settings/llm/test${provider ? `?provider=${provider}` : ""}`,
+      { method: "POST" },
+    ),
+};
+
+export type SystemInfo = {
+  hardware: {
+    os: { pretty: string; machine: string };
+    cpu: { name: string; cores: number };
+    ram_gb: number | null;
+    gpus: { vendor: string; name: string; vram_mb: number | null; driver: string | null; cores?: number; metal?: string }[];
+    cuda: string | null;
+    ubuntu_recommended_driver: string | null;
+    encoders: { name: string; label: string; works: boolean }[];
+    best_encoder: string;
+    warnings: string[];
+    suggestions: string[];
+    driver_help: { command: string; link: string; note: string } | null;
+  };
+  models: {
+    models_dir: string;
+    whisper_cpp: { cli: string | null; models: { path: string; mb: number }[]; vad: { path: string; mb: number } | null };
+    mlx_whisper: { installed: boolean; cached: string[] };
+    faster_whisper: { installed: boolean; cached: string[] };
+    face: { path: string; mb: number } | null;
+    edge_tts: boolean;
+    mediapipe: boolean;
+  };
+  transcription: { choice: string; auto_pick: string | null; engines: EngineInfo[] };
+};
+
+export function fmtTime(t: number | undefined): string {
+  if (t === undefined || !isFinite(t)) return "-";
+  const s = Math.floor(t);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return `${h > 0 ? `${h}:` : ""}${String(m).padStart(h > 0 ? 2 : 1, "0")}:${String(s % 60).padStart(2, "0")}`;
+}
+
+export function fmtSrtTime(t: number): string {
+  const ms = Math.max(0, Math.round(t * 1000));
+  const h = Math.floor(ms / 3600000);
+  const m = Math.floor((ms % 3600000) / 60000);
+  const s = Math.floor((ms % 60000) / 1000);
+  const r = ms % 1000;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")},${String(r).padStart(3, "0")}`;
+}
+
+export function parseSrtTime(s: string): number | null {
+  const m = s.trim().match(/^(\d+):(\d{2}):(\d{2})[,.](\d{1,3})$/);
+  if (!m) return null;
+  return +m[1] * 3600 + +m[2] * 60 + +m[3] + +m[4].padEnd(3, "0") / 1000;
+}
+
+export const fileUrl = (slug: string, path: string, bust?: number) =>
+  `/api/projects/${slug}/files/${path}${bust ? `?v=${bust}` : ""}`;
+
+export function fmtBytes(n: number): string {
+  if (n >= 1e9) return `${(n / 1e9).toFixed(1)} GB`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(0)} MB`;
+  return `${Math.round(n / 1e3)} KB`;
+}

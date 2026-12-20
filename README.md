@@ -1,262 +1,441 @@
-# RecapForge
+# Movie Recapper
 
-**Self-hosted pipeline that turns a feature film into short, vertical, Burmese-narrated recap and commentary clips.**
+**Turn a feature film into a short, vertical, Burmese-narrated recap video, on your own computer.**
 
-RecapForge takes a long video as input and produces 1080×1920 clips of 58 seconds or less. Each clip has Burmese narration and burned-in Burmese captions. A person reviews every clip before it is published. Everything runs on your own machine. No managed cloud services are required.
-
-> **Project status: pre-alpha (bootstrap stage).**
-> So far the repository holds only the host bootstrap script and the font setup. The application code comes in the milestones listed [below](#roadmap). Sections marked *(planned)* describe work that hasn't been built yet.
+Movie Recapper is a local web dashboard. It transcribes a film and finds its scenes. An LLM checks the story, plans the clips and writes the narration, and a Burmese voice reads it. The app then crops each clip to 9:16 with face tracking, adds your logo and copyright text, and exports a finished MP4.
+Everything runs on your machine with native GPU acceleration: Metal and VideoToolbox on macOS, CUDA and NVENC on Ubuntu. Your API keys stay in the system keychain.
 
 ---
 
 ## Contents
 
-- [How it works](#how-it-works)
-- [Product rules](#product-rules)
+- [Features](#features)
 - [Requirements](#requirements)
-- [Setup (Ubuntu)](#setup-ubuntu)
-- [What the bootstrap script checks](#what-the-bootstrap-script-checks)
-- [macOS](#macos)
-- [GPU notes](#gpu-notes)
-- [Fonts](#fonts)
+- [Quick start](#quick-start)
+- [Step-by-step guide](#step-by-step-guide)
+- [Using the dashboard](#using-the-dashboard)
+- [Pipeline](#pipeline)
+- [AI providers and API keys](#ai-providers-and-api-keys)
+- [Security](#security)
+- [Configuration](#configuration)
+- [Command line](#command-line)
+- [Project structure](#project-structure)
+- [Models](#models)
+- [Development](#development)
 - [Troubleshooting](#troubleshooting)
-- [Tech stack](#tech-stack)
-- [Repository layout](#repository-layout)
 - [Roadmap](#roadmap)
-- [Development standards](#development-standards)
 
 ---
 
-## How it works
+## Features
 
-Each stage is an idempotent, resumable Celery task. Every stage saves its outputs through a storage layer.
+| Area | What you get |
+|---|---|
+| **Workflow** | Two-step flow: **Scan & analyze**, then review and edit, then **Recap now**, then **Export** |
+| **Job control** | Live step-by-step progress with **Pause / Resume**, **Stop after this step / Continue** and **Cancel** |
+| **Transcription** | whisper.cpp (Metal) with Silero VAD, mlx-whisper, faster-whisper (CUDA) or the OpenAI API, picked by hardware |
+| **Story** | Transcript quality report, LLM story check, outline, clip plan, and editable Burmese narration |
+| **Weak transcripts** | Gaps shown on a timeline, your own plot summary, the movie title plus the AI's knowledge of the film, and an optional AI look at scene frames |
+| **Look** | 9:16, 1:1, 4:5 or 16:9. Face-tracking crop, or the full picture on a blur, dark blur, fog, zoom, mirror, black or colour background |
+| **Branding** | Logo in a circle, star, heart, hexagon or rounded shape with a coloured border, animated GIF logos, and copyright text (Burmese supported, optional slow drift), all with a **live preview** |
+| **Audio** | edge-tts Burmese voice with effects. The film sound dips under the voice, and the voice starts in a gap in the dialogue |
+| **Output** | Optional burned-in Burmese captions, GPU encoding, and export to any folder (it never overwrites) |
+| **Privacy** | Runs locally. Keys are saved in the macOS Keychain and are never shown again |
+| **Without AI** | "Algorithm only" mode builds a highlight recap from loudness, dialogue and scene changes |
 
-| # | Stage | Queue | What it does |
-|---|---|---|---|
-| S1 | Ingest | `cpu` | Resumable upload; `ffprobe` metadata; rejects files with no video stream |
-| S2 | Normalize | `cpu` | 480p H.264 proxy + 16 kHz mono WAV for analysis |
-| S3 | Shot detection | `cpu` | PySceneDetect on the proxy; one keyframe per shot |
-| S4 | ASR | `gpu` / CPU | `faster-whisper` large-v3 with word timestamps |
-| S5 | Scene grouping | `cpu` | Groups shots into 40–80 scenes using cuts, audio and pauses in dialogue |
-| S6 | Moment mining | `cpu` | One LLM call per film; ranks standalone "hook" moments |
-| S7 | Short planning | `cpu` | Burmese hook, thesis, narration and clip in/out points (each with a reason) |
-| S8 | Script fit | `cpu` | Estimates narration length; asks the planner to cut until the clip fits 58 s |
-| S9 | TTS | `cpu` | Azure Neural voices (finals) or `facebook/mms-tts-mya` (drafts) |
-| S10 | Subtitles | `cpu` | Zawgyi→Unicode, syllable-aware line breaks, ASS + SRT |
-| S11 | Vertical reframe | `cpu` | `blur_pad`, then smoothed `smart_crop` |
-| S12 | Render | `render` | One `ffmpeg -filter_complex` pass; ducks the film audio under the narration; burns in captions |
-| S13 | Review UI | — | React app: edit the script, re-synthesize, re-render |
-| S14 | Publish | `cpu` | YouTube / TikTok / Facebook / Instagram; tracks copyright claims |
-
-## Product rules
-
-The system enforces these rules. Each one is a validator that blocks export, and each has a test.
-
-1. **58-second hard cap.** `ffprobe` measures the final rendered file. Anything over 58.0 s is rejected.
-2. **Rights Mode gate.** Every project has a `rights_mode` of `CLEAN`, `COMMENTARY` or `ZERO_FOOTAGE`. `CLEAN` requires a rights evidence record. No export runs without a rights mode.
-3. **Footage ratio.** In `COMMENTARY` mode, source footage must be less than 40% of the output runtime by default. The limit is configurable.
-4. **No "copyright-safe" claims.** The UI shows the rights mode and claim history. It never shows a safety badge, score or similar wording.
-5. **Deterministic renders.** Plans can't be changed once saved, and they are versioned. The same plan produces the same render on the same machine.
+---
 
 ## Requirements
 
-| | Minimum |
+| | macOS (Apple Silicon recommended) | Ubuntu |
+|---|---|---|
+| Python tooling | [uv](https://docs.astral.sh/uv/) | uv |
+| Node.js | 20 or newer | 20 or newer |
+| ffmpeg | `brew install ffmpeg` | `sudo apt install ffmpeg` |
+| Captions and copyright text | `brew install ffmpeg-full` (it has libass) | an ffmpeg build with libass |
+| Local transcription | `brew install whisper-cpp` | faster-whisper (`uv sync --extra nvidia`) |
+| Burmese font | Noto Sans Myanmar or Padauk | `fonts-noto-core` or Padauk |
+
+`./recap.sh` checks for each of these and tells you what's missing. It never installs system packages or drivers for you.
+
+---
+
+## Quick start
+
+```bash
+cd /Volumes/portable/movie-recapper
+./recap.sh
+```
+
+The launcher:
+1. checks your OS, GPU and tools;
+2. installs the Python packages;
+3. builds the dashboard if needed;
+4. starts the server and opens **http://127.0.0.1:8765**.
+
+Press `Ctrl+C` to stop it. If the app is already running, `./recap.sh` just opens the browser.
+
+| Command | Purpose |
 |---|---|
-| OS | Ubuntu 22.04 or 24.04 LTS, x86_64; or macOS with Homebrew for development (see [macOS](#macos)) |
-| Python | 3.12 |
-| Node.js | 22 |
-| Media | FFmpeg built with libass and libx264 |
-| Database | PostgreSQL |
-| Queue | Redis |
-| GPU | Optional: NVIDIA with CUDA 12 support. Without one, speech recognition runs on the CPU |
-| Disk | Allow about 3× the size of the source film for proxies, audio and renders |
+| `./recap.sh` | Start and open the browser |
+| `./recap.sh --no-open` | Start without opening the browser |
+| `./recap.sh --check` | Print hardware, encoders and models found, then exit |
+| `GEMINI_API_KEY= ./recap.sh` | Start with a key from your shell switched off (useful for testing without spending credit) |
 
-## Setup (Ubuntu)
+**First run checklist**
+1. **Settings**: paste at least one API key (Claude, OpenAI or Gemini), or leave them empty to use *Algorithm only*.
+2. **Projects**: use **+ New project** to add a short test clip.
+3. Click **Scan & analyze**, review the **Story** tab, set the **Look** tab, then click **Recap now** and **Export**.
 
-### 1. Clone the repository
+---
 
+## Step-by-step guide
+
+The whole workflow is **Scan & analyze → edit the story → Recap now → Export**.
+
+### 1. Start the app
 ```bash
-git clone <repository-url> movie-recapper
-cd movie-recapper
+cd /Volumes/portable/movie-recapper
+./recap.sh
 ```
+The browser opens **http://127.0.0.1:8765**. Keep the Terminal window open while you work; press `Ctrl+C` there to stop the app.
 
-### 2. Run the bootstrap script
+### 2. Add your API key (once)
+Open **Settings** in the left menu, paste a Claude, OpenAI or Gemini key, and click **Save**. The app sends one tiny test request to check the key.
+Without a key the app still works in *Algorithm only* mode: it picks highlight clips but writes no story or narration.
 
-```bash
-scripts/bootstrap.sh
-```
+### 3. Create a project
+On **Projects**, use the first card, **+ New project**:
+1. Type a project name.
+2. Drop a video on the card, click *choose a file*, or paste the file's path (best for large films, because nothing is copied).
+3. Click **Create**. The project page opens.
 
-The script asks for your `sudo` password, then does the following:
+### 4. Click 🔍 Scan & analyze
+This processes the **whole film** automatically, one step after another:
 
-1. Installs the system packages: build tools, Python 3.12, FFmpeg, PostgreSQL, Redis, libpq, and the Padauk and Noto fonts.
-2. Enables and starts `postgresql` and `redis-server` with systemd.
-3. Installs Node 22 with [nvm](https://github.com/nvm-sh/nvm), if nvm is present.
-4. Downloads the Pyidaungsu font into `assets/fonts/`, checks its SHA-256, and registers the folder with fontconfig.
-5. Runs every verification check and exits with an error if any check fails.
+> Extract audio → Transcribe → Detect scenes → Look at scenes *(only if switched on)* → Story check → Plan clips → Write narration
 
-You can run the script again at any time. It skips work that is already done.
+Watch it in the **Progress** tab. You don't need to click anything between steps. When it shows **Done ✓**, it stops and waits for you.
 
-### 3. Activate Node 22
+### 5. Review and edit the story
+Open the **Story** tab:
+- Read the narration written for each clip, change any line, and click **Save**.
+- If the transcript quality is low, help the AI: add the movie title, tick *use what the AI knows about this film*, write a plot summary, or switch on *Look at scenes*. Then run **Scan & analyze** again with **redo** ticked (*Progress → Advanced*) so the story is rewritten with this help.
+- Wrong subtitle lines can be fixed in the **Subtitles** tab. Like the hints above, they are used the next time **Scan & analyze** runs.
 
-nvm can't change the Node version of the shell you're already in. Run:
+### 6. Choose the look (optional, once per project)
+Open the **Look** tab and set the shape, background, logo and copyright text. Watch the preview on the right, then click **Save look**.
 
-```bash
-nvm alias default 22
-nvm use 22
-```
+### 7. Click 🎬 Recap now
+This runs automatically:
 
-### 4. Verify
+> Voice → Cut clips → Reframe (your Look) → Render → Stranger read
 
-```bash
-scripts/bootstrap.sh --check-only
-```
+When it shows **Done ✓**, watch the result in **Results**.
 
-This mode doesn't use `sudo` and changes nothing. A healthy machine ends with:
+### 8. Click ⬇ Export
+The button at the top right turns green when the recap is ready. Click it, pick a folder in the Mac window, and the MP4 is copied there.
 
-```
-[bootstrap] All checks passed
-```
+### Changing something later
+Edit a line, change the voice, or change the look, click **Save**, then click **Recap now** again. Only what changed is remade:
 
-### 5. Application setup *(planned — milestone M1)*
-
-The steps below show the intended workflow. They will work once M1 is delivered.
-
-```bash
-python3.12 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-cp .env.example .env            # then fill in values
-python backend/manage.py migrate
-python backend/manage.py runserver
-
-# workers, one terminal each
-celery -A recapforge worker -Q cpu    -n cpu@%h
-celery -A recapforge worker -Q gpu    -n gpu@%h --concurrency 1
-celery -A recapforge worker -Q render -n render@%h --concurrency 1
-
-# frontend
-cd frontend && npm install && npm run dev
-```
-
-## What the bootstrap script checks
-
-| Check | Why it matters |
+| You changed | Recap now remakes |
 |---|---|
-| `python3.12` with `venv` | Backend runtime |
-| FFmpeg `subtitles` filter | Burned-in captions need libass |
-| FFmpeg `libx264` encoder | H.264 output for every platform |
-| `ffprobe` | Enforces the 58 s cap on the output file |
-| `fc-list :lang=my` lists at least one font | Myanmar script coverage on the system |
-| The selected subtitle font covers Myanmar | Prevents rendering empty boxes in place of text |
-| `pg_config` | Needed to build the Postgres driver |
-| Postgres accepts connections | Database |
-| Redis answers `PING` | Celery broker |
-| Node 22 is active | Frontend toolchain |
-| NVIDIA GPU *(info only)* | Reports the GPU model, compute capability and memory. Never fails the run |
+| A narration line | That line's voice, then its clip (cut longer if the new voice is longer), then that part of the mix |
+| Voice, speed, pitch or voice effects | All voices, then everything after them |
+| The Look (background, logo, text, shape) | Every clip's picture, then the mix |
+| Captions, ducking, quality | The mix and the final video |
 
-## macOS
+> **Remember:** changes you don't save are not used. The Look tab warns *Unsaved changes*; on the Story tab, **Save** is enabled only while you have unsaved edits.
 
-**Supported for development.** On macOS, `scripts/bootstrap.sh` uses [Homebrew](https://brew.sh) in place of `apt`, and `brew services` in place of `systemd`. It needs no `sudo` and works with macOS's built-in bash 3.2.
+### What runs by itself, and when it stops
+- **Skipped automatically** (shown with "–", and the job carries on): steps that need AI when no key is set, *Look at scenes* when it is switched off, and steps whose results already exist.
+- **Stops on its own:**
+  - a step fails: the error is shown, and **Continue from here** resumes once you have fixed the cause;
+  - the story check finds big holes: add a plot summary, the movie title, or tick *continue anyway* in the Story tab, then click **Continue from here**.
+- **Recap now never starts on its own** after Scan & analyze. That's deliberate, so you can edit the story first.
+- **Pause / Resume**, **Stop after this step** and **Cancel** are there when you want to step in. The ▶ buttons under *Advanced* run a single step.
+
+---
+
+## Using the dashboard
+
+### Projects
+- The first card, **+ New project**, takes a name and a video. Drop a file, choose one (it is copied into the project), or paste a path (the file stays where it is, which suits large films).
+- Each project card shows a status: *New*, *Analyzing…*, *Ready to edit*, *Rendering…*, *Paused* or *Done*.
+- The **⋯** menu on a card opens or deletes the project.
+
+### Project page
+
+The buttons at the top of the page follow the workflow:
+
+| Button | Enabled when | What it does |
+|---|---|---|
+| 🔍 **Scan & analyze** | no job is running | Extracts audio, transcribes, finds scenes, optionally looks at scenes, checks the story, plans the clips and writes the narration |
+| 🎬 **Recap now** | a clip plan exists | Records the voice, cuts the clips, applies the Look, mixes, joins, and runs the stranger read |
+| ⬇ **Export** | the recap exists | Opens the macOS folder picker and copies the MP4 there. An existing file is never overwritten: the copy gets " (2)" added |
+| **⋯** | always | Browser download, a quick low-res preview of 2 clips, and project delete |
+
+**Tabs**
+
+| Tab | Contents |
+|---|---|
+| **Progress** | Live timeline of the current job: each step with a plain-language description, a progress bar, elapsed time and messages. An **Advanced** section runs single steps |
+| **Story** | Transcript quality, help for the AI (movie title, film knowledge, look at scenes, plot summary), the story check, the outline, and narration you can edit line by line |
+| **Look** | Shape, framing, background, burned-in subtitle cover, logo and copyright text, with a live preview (see below) |
+| **Subtitles** | The video beside the SRT. Click a cue to seek, then edit its text or timing. The first save keeps `transcript.orig.srt` |
+| **Settings** | Resolution, quality, encoder, captions, sound ducking, voice, clip count and target length |
+| **Results** | Final and preview players, every part with its narration, and the stranger read |
+
+### Job control
+
+| Control | Behaviour |
+|---|---|
+| **Pause / Resume** | Freezes the running ffmpeg or whisper process immediately (SIGSTOP / SIGCONT). An AI request already in flight finishes first, then the job pauses |
+| **Stop after this step** | Lets the current step finish cleanly, then stops. **Continue from here** runs only the remaining steps |
+| **Cancel** | Stops the running process now and marks the job as cancelled |
+
+Finished steps are never redone unless you tick **redo** in *Advanced*.
+
+### Look and live preview
+
+The preview re-renders 0.3 s after each change. It uses **the same code as the final render**, at low resolution, so what you see is what you get. **▶ 5 s clip** renders a short clip, which shows face tracking and drifting text in motion.
+
+| Setting | Options |
+|---|---|
+| Shape | 9:16 · 1:1 · 4:5 · 16:9 |
+| Framing | Crop and follow faces · Crop, centred · Fit the whole picture |
+| Background (fit mode) | Blur · Dark blur · Fog / frosted · Zoom · Mirror · Black · Solid colour, with a strength slider |
+| Burned-in subtitles | Leave them · Blur a band · Keep only a band (mirror the rest). You place the band on a real frame |
+| Logo | PNG, JPG, WebP or **animated GIF** (loops for the whole video). Shape: original, circle, rounded square, star, hexagon or heart, with an optional coloured border. 6 positions, size, opacity. Can be saved as the default for new projects |
+| Copyright text | Free text (Burmese works), 7 positions, size, opacity, colour, optional slow drift so it's harder to crop out |
+
+#### Logo tips
+- **Shapes** crop your image to the chosen shape, using its centre. Use a square-ish image for the best result. *Original* keeps the image as it is, including PNG transparency.
+- **Border**: the slider sets its width, and the colour box next to it sets the colour. *none* means no border.
+- **Animated GIF**: upload a `.gif` and it loops for the whole video, also inside a shape with a border. The Look tab marks it *animated GIF · loops in the video*. Use **▶ 5 s clip** to see it move; the still preview shows a single frame.
+- **Default logo**: tick *also use for new projects* before uploading, and every new project starts with this logo.
+- Uploading a new logo replaces the old one. Files up to 10 MB are accepted.
+
+### When the transcript is incomplete
+
+Whisper can miss speech under music or shouting, and it sometimes makes up lines. In those places the subtitles alone can't tell the whole story. The **Story** tab gives you four ways to fill the gaps:
+
+1. **Transcript quality**: a score, dialogue coverage, minute-long gaps marked in red on a timeline (click one to watch it), repeated-line loops, and lines Whisper probably made up.
+2. **Movie title + film knowledge**: the AI may fill gaps from what it reliably knows about the film. Anything it adds this way is marked *(from film knowledge)*.
+3. **Look at scenes** (optional; uses more API credit): up to 120 key frames go to a vision model, starting with frames inside the gaps. It writes one line per scene.
+4. **Plot summary**: your own summary, which the planner trusts over the subtitles.
+
+After that, edit anything that's still wrong in the narration before you click **Recap now**.
+
+### Deleting a project
+- Delete removes `data/projects/<slug>/` (every file the app made, including `archive/`) and the project's database records.
+- If the video was imported **by path**, the dialog asks whether to delete the original file too. That box is **off by default**.
+- You confirm by typing the project name. A project with a running job can't be deleted until the job is cancelled.
+
+> ⚠️ The **Demo** project's `movie.mp4` is stored inside its project folder, so deleting the demo deletes that movie.
+
+---
+
+## Pipeline
+
+| # | Step | Description | Needs AI |
+|---|---|---|:-:|
+| 1 | Extract audio | 16 kHz mono WAV for Whisper. 24 kbps Opus chunks (under 24 MB) for cloud APIs | |
+| 2 | Transcribe | whisper.cpp / mlx-whisper / faster-whisper / OpenAI, writing `srt/transcript.srt` | |
+| 3 | Detect scenes | PySceneDetect cuts plus one frame per scene, in `scenes.json` and `thumbs/scenes/` | |
+| 3b | Look at scenes | *Optional.* Scene frames go to a vision model in batches of 12, written to `scene_notes.json` | ✓ |
+| 4 | Story check | Do the subtitles tell the whole story? Lists the gaps. Planning waits for a plot summary or "continue anyway" | ✓ |
+| 5 | Plan clips | Outline (setup, problem, turn, ending), then N clips in story order, snapped to scene cuts and validated. *No AI:* loudness, dialogue and scene-change highlights | ✓* |
+| 6 | Write narration | One Burmese paragraph per clip, sized to the clip at 14.3 characters/second | ✓ |
+| 7 | Voice | edge-tts `my-MM-ThihaNeural`, −15% rate, −8 Hz pitch, bass + echo + loudnorm | |
+| 8 | Cut clips | From the source. A clip grows if its voice runs longer | |
+| 9 | Reframe | One encode per clip: crop or fit, background, subtitle cover, black-bar removal, logo, copyright text | |
+| 10 | Render | Voice placed in a dialogue gap, film sound ducked, optional captions, GPU encode, joined into `recap_final.mp4` | |
+| 11 | Stranger read | An AI that hasn't seen the film reads only the narration and dialogue, and reports whether the story makes sense | ✓ |
+
+\* Without AI, *Plan clips* falls back to the highlight method.
+
+Steps 1–6 make up **Scan & analyze**, and steps 7–11 make up **Recap now**.
+Planning again moves the previous clips, narration and recap to `archive/<time>-replan/`.
+A project with a hand-made clip list (the demo) is re-planned only when *redo* is ticked.
+
+---
+
+## AI providers and API keys
+
+You can set keys for one or more providers. The app picks a provider automatically.
+
+| Provider | Default model | Can see images |
+|---|---|:-:|
+| Claude (Anthropic) | `claude-opus-5-5` | ✓ |
+| OpenAI | `gpt-4.1` | ✓ |
+| Gemini (Google) | `gemini-2.5-flash` | ✓ |
+| Ollama (local) | `llama3.2:3b` | only vision models (llava, gemma3, qwen-vl…) |
+
+- **Auto** (default): uses the first configured provider in `LLM_PRIORITY` order. If a call fails (bad key, no credit, network error), it tries the next one.
+- **Pinned**: choose a single provider on the Settings page. It is used alone, with no fallback.
+- **Algorithm only**: with no provider configured, the app still produces a highlight recap, without narration.
+
+**Adding a key:** open **Settings**, paste the key, and click **Save**. The app sends one tiny test request to confirm the key works. Keys in `.env` also work. A key saved in Settings takes precedence.
+
+---
+
+## Security
+
+| Concern | How it is handled |
+|---|---|
+| Key storage | macOS **Keychain**, service name `recapper`, encrypted with your login password (visible in Keychain Access). Without a keychain (e.g. a headless Linux server): Fernet-encrypted `data/secrets.enc`, whose key is `~/.config/recapper/secret.key` with permissions `600` |
+| Key exposure | Write-only: no API endpoint ever returns a key. The UI shows only the last four characters and where the key came from |
+| Logs | Anything that looks like an API key is masked before it is written |
+| Network | The server listens on `127.0.0.1` only and rejects requests with any other `Host` header |
+| Cross-site requests | Changes (POST / PUT / DELETE) and the live-progress WebSocket connection are refused when they come from another website's page |
+| Files | The file endpoint serves only files inside the project folder. Delete only works on folders inside `data/projects/` |
+
+Never commit `.env`. It is listed in `.gitignore`, together with `data/` and the model files.
+
+---
+
+## Configuration
+
+`./recap.sh` creates `.env` from `.env.example` on first run.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` | empty | Provider keys. Optional if you save keys in Settings |
+| `OLLAMA_HOST` | `http://127.0.0.1:11434` | Local Ollama server. Counts as configured only while it is running |
+| `LLM_PROVIDER` | `auto` | `auto` or a single provider name |
+| `LLM_PRIORITY` | `claude,openai,gemini,ollama` | Auto-pick order |
+| `CLAUDE_MODEL`, `OPENAI_MODEL`, `GEMINI_MODEL`, `OLLAMA_MODEL` | see above | Model per provider |
+| `RECAP_PORT` | `8765` | Dashboard port |
+| `RECAP_DATA_DIR` | `./data` | Projects and the SQLite database |
+| `RECAP_MODELS_DIR` | `./models` | Model files |
+
+Per-project settings (look, voice, quality, story options) are set in the dashboard and stored with each project.
+
+---
+
+## Command line
+
+Every step is also available from the terminal. The CLI runs the same code as the dashboard.
 
 ```bash
-scripts/bootstrap.sh              # installs python@3.12, ffmpeg-full, postgresql@17, redis, icu4c, font-padauk
-nvm alias default 22 && nvm use 22
+uv run recapper projects                         # list projects
+uv run recapper import /path/to/film.mp4         # add a project (file used in place)
+uv run recapper recap-now  -p film               # full pipeline
+uv run recapper preview    -p film               # first 2 clips at 360p -> recap_preview.mp4
 ```
 
-- The plain Homebrew `ffmpeg` formula has no libass, so the script installs `ffmpeg-full`. That formula and `postgresql@17` are keg-only, which means Homebrew doesn't put them on your `PATH`. The script uses them directly. To use them in your own shell, add this line to `~/.zshrc`:
+| Command | Step |
+|---|---|
+| `extract -p film` | Extract audio |
+| `transcribe -p film [--engine whisper_cpp] [--language zh] [--redo]` | Transcribe |
+| `scenes -p film` | Detect scenes |
+| `check -p film` | Story check (AI) |
+| `plan -p film [--segments 12 --minutes 5] [--redo]` | Plan clips |
+| `write -p film` | Write narration (AI) |
+| `narrate -p film [--only 1 --only 3] [--redo]` | Voice |
+| `cut -p film` | Cut clips |
+| `reframe -p film [--ratio 9:16 --fill blur]` | Reframe |
+| `recap -p film [--limit 2]` | Render (`--limit` writes the preview file instead) |
+| `stranger -p film` | Stranger read (AI) |
+| `serve [--port 8765] [--reload]` | Start the server only |
 
-  ```bash
-  export PATH="$(brew --prefix)/opt/ffmpeg-full/bin:$(brew --prefix)/opt/postgresql@17/bin:$PATH"
-  ```
+Each step skips outputs that already exist. Add `--redo` to make them again.
+The original script-style commands (`vertical`, `mirror`, `all`) still work on the demo project.
 
-- On macOS, libass may look fonts up through CoreText instead of fontconfig. The renderer should pass `fontsdir=assets/fonts` to the `subtitles` filter so that Pyidaungsu is always found.
-- Speech recognition runs on the CPU. An Apple-GPU backend (`mlx-whisper` or `whisper.cpp`) is planned as an alternative to faster-whisper, which has no GPU support on macOS.
-- Celery workers will need `OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES`.
+---
 
-Renders and reference subtitle images will differ slightly between Ubuntu and macOS, because each uses different versions of FFmpeg and the font rendering libraries. Use one platform for final renders.
+## Project structure
 
-## GPU notes
+```
+recap.sh                     One-command launcher
+pyproject.toml, uv.lock      Python package "recapper" (extras: mlx, nvidia)
+backend/recapper/
+  main.py                    FastAPI app; local-only guard; serves the built UI
+  cli.py                     `recapper` command
+  core/                      config (.env), SQLite tables, paths, secrets (Keychain / encrypted file)
+  api/                       system, settings & keys, projects & jobs, story, look & export, WebSocket
+  services/                  ffmpeg, hardware detection, model inventory, projects, export
+  jobs/                      in-process job runner (pause / stop / cancel) and event bus
+  pipeline/
+    base.py                  Step interface and child-process control
+    steps/                   one module per pipeline step
+    story.py                 plan validation, transcript quality, prompt context
+    brand.py                 logo and copyright-text overlay
+    captions.py, options.py  Burmese captions, per-project defaults
+    transcribe/              whisper.cpp, mlx, faster-whisper, OpenAI, SRT tools
+  llm/                       Claude, OpenAI, Gemini, Ollama adapters and the auto-pick registry
+frontend/                    React 19, TypeScript, Vite, Tailwind CSS
+tests/                       pytest suite
+models/                      whisper/, vad/, face/          (not in git)
+data/                        recapper.db, projects/<slug>/  (not in git)
+legacy/scripts/              original shell scripts, still runnable
+docs/MOVED.md                where each file from the old whisper/ folder went
+Dockerfile, compose.yaml     kept for a future cloud deployment
+```
 
-- CUDA libraries for CTranslate2 are installed with pip (`nvidia-cublas-cu12`, `nvidia-cudnn-cu12`). Don't install system CUDA packages for this.
-- The pipeline detects the GPU when it runs and falls back to the CPU automatically.
-- **Older or small GPUs:** `large-v3` needs a GPU with good float16 or int8 support and at least about 6 GB of memory. On older cards such as Maxwell-series laptop GPUs (compute capability 5.x, 4 GB), expect speech recognition to run on the CPU. A long film then takes several hours to transcribe.
+Each project folder `data/projects/<slug>/` contains:
+- folders `source/`, `audio/`, `srt/`, `thumbs/`, `clips/`, `final/`, `narration/`, `recap_parts/`, `brand/` (logo and logo shapes), `preview/` and `archive/`;
+- files `scenes.json`, `story_check.json`, `plan.json`, `narration.txt`, `recap_final.mp4` and `recap_preview.mp4`.
 
-## Fonts
+---
 
-Burmese captions are drawn with **Pyidaungsu 2.5.3** (SIL Open Font License 1.1). The fallback is **Padauk** (OFL). The chosen font is written to `assets/fonts/selected-font.txt`. Using the fallback always prints a warning, so it never happens unnoticed. See [`assets/fonts/README.md`](assets/fonts/README.md) for sources, checksums and licence details.
+## Models
+
+The app uses model files that are already on disk and **never downloads models by itself**.
+
+| Model | Location |
+|---|---|
+| whisper.cpp large-v3-turbo | `models/whisper/ggml-large-v3-turbo.bin` |
+| Silero VAD | `models/vad/ggml-silero-v5.1.2.bin` |
+| MediaPipe face detector | `models/face/blaze_face_full_range.tflite` |
+| mlx-whisper / faster-whisper small | `~/.cache/huggingface` (used when those extras are installed) |
+
+To set up a new machine:
+
+```bash
+curl -L -o models/whisper/ggml-large-v3-turbo.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
+curl -L -o models/vad/ggml-silero-v5.1.2.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin
+curl -L -o models/face/blaze_face_full_range.tflite https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_full_range/float16/latest/blaze_face_full_range.tflite
+```
+
+Optional engines: `uv sync --extra mlx` (Apple GPU; a large download that includes torch) and `uv sync --extra nvidia` (faster-whisper on Ubuntu).
+
+---
+
+## Development
+
+```bash
+uv run pytest                              # backend tests
+uv run recapper serve --reload             # API on :8765 with auto-reload
+cd frontend && npm run dev                 # UI on :5173, proxies /api and /ws to :8765
+cd frontend && npm run build               # production build served by the API
+```
+
+The tests use a temporary data folder and an in-memory key store, so they never touch your projects or your Keychain.
+
+---
 
 ## Troubleshooting
 
-| Problem | Fix |
+| Symptom | Fix |
 |---|---|
-| `node 22 active (found: 16)` | Run `nvm use 22` and `nvm alias default 22`, then open a new terminal |
-| `Postgres accepts connections` fails | `sudo systemctl status postgresql`. Check that nothing else is using port 5432 |
-| `Redis accepts connections` fails | `sudo systemctl status redis-server`. Check port 6379 |
-| Font check fails or warns `FONT SUBSTITUTION` | Check network access to `raw.githubusercontent.com`, then re-run `scripts/bootstrap.sh` |
-| `ffmpeg subtitles filter` fails | Your FFmpeg lacks libass. Use Ubuntu's `ffmpeg` package, not a static build without libass |
-| Docker errors about `docker.sock` | Docker isn't needed for this setup. Postgres and Redis run as system services |
+| `address already in use` on port 8765 | Another copy is running. Open the URL, or stop it with `lsof -ti tcp:8765 \| xargs kill` |
+| "Copyright text needs an ffmpeg with libass" | `brew install ffmpeg-full`. It is used only for steps that draw text |
+| Burmese text shows boxes | Install Noto Sans Myanmar or Padauk |
+| "whisper-cli not found" | `brew install whisper-cpp`, or choose another engine in Settings |
+| Brain shows *Algorithm only* | No key is set, or Ollama isn't running. Add a key in Settings and click **Test** |
+| Export shows a path box instead of a folder window | The native picker is macOS-only. Type a folder path instead |
+| Black strip or website text at the top of the picture | It's in the source video. In **Look**, choose *Keep only a band* and move the band past it |
+| Old GPU (e.g. GTX 950, 2 GB) | large-v3 doesn't fit: use medium int8 or a cloud engine. Driver branch 580 is the last for GTX 900 cards, and the System page warns about 590+ |
 
-## Tech stack
-
-| Layer | Technology |
-|---|---|
-| Backend | Django 5, Django REST Framework |
-| Workers | Celery + Redis (queues: `cpu`, `gpu`, `render`) |
-| Database | PostgreSQL |
-| Storage | Local filesystem behind a storage interface; S3/MinIO can be swapped in |
-| Media | FFmpeg / ffprobe, called as subprocesses. Every command line is logged |
-| ASR | faster-whisper (CTranslate2) |
-| Shot detection | PySceneDetect |
-| TTS | Azure Neural TTS, Meta MMS-TTS |
-| Burmese text | myanmar-tools (Zawgyi detection), PyICU (line breaking), libass |
-| Frontend | React 19, TypeScript, Vite |
-
-## Repository layout
-
-Current files:
-
-```
-movie-recapper/
-├── README.md
-├── scripts/
-│   └── bootstrap.sh            # host setup and verification
-└── assets/
-    └── fonts/
-        └── README.md           # font sources, checksums, licence
-```
-
-Planned layout *(pending approval)*:
-
-```
-backend/
-├── recapforge/                 # Django project: settings, Celery app, URLs
-├── core/                       # models, migrations, API, export validators
-├── pipeline/                   # Django-independent pipeline code (mypy --strict)
-│   ├── media/  llm/  plan/  tts/  subtitles/  reframe/  publish/  storage/
-├── tasks/                      # Celery task wrappers for S1–S14
-└── tests/                      # fixtures (20 s clip), golden subtitle images
-frontend/                       # React review UI
-```
+---
 
 ## Roadmap
 
-| Milestone | Scope | Status |
-|---|---|---|
-| — | Bootstrap script and host verification | ✅ Done |
-| M1 | Django + Celery + Postgres + Redis; upload; S1–S3 output a JSON shot list | ⏳ Next |
-| M2 | S4–S5: readable scene list with dialogue | — |
-| M3 | S10 subtitle CLI with golden-file tests | — |
-| M4 | S6–S9: plan + narration audio for one moment, duration-checked | — |
-| M5 | S11–S12: first complete vertical Short | — |
-| M6 | S13: review UI | — |
-| M7 | S14: publishing and claim tracking | — |
+- RVC voice conversion
+- AI removal of burned-in subtitles
+- Docker / AWS GPU workers
 
-Each milestone runs end to end before the next one starts.
-
-## Development standards
-
-- Type hints everywhere; `mypy --strict` on the `pipeline` package.
-- `ruff` + `black` (Python); ESLint + Prettier (frontend).
-- `pytest` with no network access. LLM and TTS adapters are mocked.
-- Structured JSON logs with `project_id` and `stage` on every record.
-- Configuration comes from environment variables with a typed settings object. No secrets in the repo; see `.env.example`.
-- Migrations are committed and reviewed.
+> **Note:** OpenAI plans to retire timestamps for `whisper-1` on 2027-02-26. Local Whisper is the primary engine; the cloud engine is a backup.

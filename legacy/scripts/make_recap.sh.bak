@@ -1,0 +1,27 @@
+#!/bin/bash
+# Trims each clip to its narration length, adds the voice over quiet movie audio, then joins everything.
+CLIPS="vertical"     # use "clips" if you skip the face-focus step
+NARR="narration"
+OUT="recap_parts"
+mkdir -p "$OUT"
+: > list.txt
+
+i=1
+for clip in $(ls "$CLIPS"/*.mp4 | sort); do
+  n=$(printf "%02d" $i)
+  voice="$NARR/$n.mp3"
+  if [ ! -f "$voice" ]; then echo "Missing $voice, skipping"; i=$((i+1)); continue; fi
+  dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$voice")
+  len=$(echo "$dur + 0.5" | bc)
+  echo "$n: $(basename "$clip") cut to ${len}s"
+  ffmpeg -hide_banner -loglevel error -y -nostdin \
+    -i "$clip" -i "$voice" -t "$len" \
+    -filter_complex "[0:a]volume=0.15[bg];[1:a]volume=1.0[vo];[bg][vo]amix=inputs=2:duration=longest[a]" \
+    -map 0:v -map "[a]" -c:v libx264 -crf 20 -preset veryfast -c:a aac -b:a 160k \
+    "$OUT/$n.mp4"
+  echo "file '$OUT/$n.mp4'" >> list.txt
+  i=$((i+1))
+done
+
+ffmpeg -hide_banner -loglevel error -y -f concat -safe 0 -i list.txt -c copy recap_final.mp4
+echo "Done: recap_final.mp4"
