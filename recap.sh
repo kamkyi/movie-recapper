@@ -5,9 +5,12 @@
 #   ./recap.sh --no-open    same, without opening the browser
 #   ./recap.sh --check      only print what this machine has
 #
+# Moved the drive to another computer, or something is broken? Run ./build-no-cache.sh first.
+#
 # GPU use is native (no Docker): Metal/VideoToolbox on a Mac, CUDA/NVENC on Ubuntu.
 set -euo pipefail
 cd "$(dirname "$0")"
+. scripts/recap-env.sh
 
 OPEN=1; CHECK=0
 for a in "$@"; do
@@ -60,26 +63,56 @@ if [ "$CHECK" -eq 1 ]; then
 fi
 
 # ---------------------------------------------------------------- install
-say "Python packages (uv sync ${EXTRA[*]:-})"
+say "Python packages (uv sync ${EXTRA[*]:-}) in $UV_PROJECT_ENVIRONMENT"
 uv sync --quiet ${EXTRA[@]+"${EXTRA[@]}"}
 
 if [ ! -f frontend/dist/index.html ] || [ -n "$(find frontend/src frontend/index.html frontend/package.json -newer frontend/dist/index.html 2>/dev/null | head -1)" ]; then
   say "Building the dashboard"
-  ( cd frontend && { [ -d node_modules ] || npm install --no-fund --no-audit; } && npm run build --silent )
+  node_modules_ok || { say "Node packages are missing or from another system: reinstalling"; install_node_modules; }
+  ( cd frontend && npm run build --silent )
 fi
 
 # ---------------------------------------------------------------- start
 PORT="$(grep -E '^RECAP_PORT=' .env 2>/dev/null | cut -d= -f2 | tr -d '[:space:]')"
 PORT="${PORT:-8765}"
+case "$PORT" in ''|*[!0-9]*) warn "RECAP_PORT='$PORT' is not a number, using 8765"; PORT=8765 ;; esac
+
+port_busy() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+banner() {
+  printf '\n\033[1;32m  ==================================================\033[0m\n'
+  printf '\033[1;32m   Movie Recapper dashboard is running\033[0m\n'
+  printf '\033[1;32m   Open in your browser:  \033[1;4m%s\033[0m\n' "$1"
+  printf '\033[1;32m   Port: %s   (Ctrl+C to stop)\033[0m\n' "${1##*:}"
+  printf '\033[1;32m  ==================================================\033[0m\n\n'
+}
+open_url() { if [ "$OS" = Darwin ]; then open "$1"; else xdg-open "$1" >/dev/null 2>&1 || true; fi; }
+
 URL="http://127.0.0.1:$PORT"
 if curl -fs "$URL/api/health" >/dev/null 2>&1; then
-  say "Already running at $URL"
-else
-  if [ "$OPEN" -eq 1 ]; then
-    ( for _ in $(seq 1 60); do curl -fs "$URL/api/health" >/dev/null 2>&1 && break; sleep 0.5; done
-      if [ "$OS" = Darwin ]; then open "$URL"; else xdg-open "$URL" >/dev/null 2>&1 || true; fi ) &
-  fi
-  say "Starting at $URL (Ctrl+C to stop)"
-  exec uv run recapper serve --port "$PORT"
+  banner "$URL"
+  say "(it was already running)"
+  [ "$OPEN" -eq 1 ] && open_url "$URL"
+  exit 0
 fi
-[ "$OPEN" -eq 1 ] && { if [ "$OS" = Darwin ]; then open "$URL"; else xdg-open "$URL" >/dev/null 2>&1 || true; fi; }
+
+# The port is taken by some other program: find the next free one.
+if port_busy "$PORT"; then
+  start=$PORT
+  for p in $(seq $((PORT + 1)) $((PORT + 50))); do port_busy "$p" || { PORT=$p; break; }; done
+  [ "$PORT" = "$start" ] && die "port $start and the 50 after it are in use; set RECAP_PORT in .env"
+  warn "port $start is in use by another program, using $PORT instead"
+  URL="http://127.0.0.1:$PORT"
+fi
+
+say "Starting on port $PORT ..."
+# Once the server answers, print the URL below the startup logs (and open the browser).
+( for _ in $(seq 1 120); do
+    if curl -fs "$URL/api/health" >/dev/null 2>&1; then
+      banner "$URL"
+      [ "$OPEN" -eq 1 ] && open_url "$URL"
+      exit 0
+    fi
+    sleep 0.5
+  done
+  warn "server did not answer at $URL within 60 s; check the log above" ) &
+exec uv run recapper serve --port "$PORT"

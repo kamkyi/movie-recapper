@@ -12,6 +12,7 @@ Everything runs on your machine with native GPU acceleration: Metal and VideoToo
 - [Features](#features)
 - [Requirements](#requirements)
 - [Quick start](#quick-start)
+- [Clean rebuild and moving between Mac and Ubuntu](#clean-rebuild-and-moving-between-mac-and-ubuntu)
 - [Step-by-step guide](#step-by-step-guide)
 - [Using the dashboard](#using-the-dashboard)
 - [Pipeline](#pipeline)
@@ -71,21 +72,72 @@ The launcher:
 1. checks your OS, GPU and tools;
 2. installs the Python packages;
 3. builds the dashboard if needed;
-4. starts the server and opens **http://127.0.0.1:8765**.
+4. starts the server, prints the address and opens **http://127.0.0.1:8765**.
 
-Press `Ctrl+C` to stop it. If the app is already running, `./recap.sh` just opens the browser.
+When the server is ready, the Terminal shows the address and port:
+
+```
+  ==================================================
+   Movie Recapper dashboard is running
+   Open in your browser:  http://127.0.0.1:8765
+   Port: 8765   (Ctrl+C to stop)
+  ==================================================
+```
+
+Press `Ctrl+C` to stop it. If the app is already running, `./recap.sh` shows the same address and opens the browser. If port 8765 is used by another program, it picks the next free port and shows that one. To choose a port yourself, set `RECAP_PORT` in `.env`.
 
 | Command | Purpose |
 |---|---|
 | `./recap.sh` | Start and open the browser |
 | `./recap.sh --no-open` | Start without opening the browser |
 | `./recap.sh --check` | Print hardware, encoders and models found, then exit |
+| `./build-no-cache.sh` | Clean rebuild of all installed packages (see below) |
+| `./build-no-cache.sh --models` | Clean rebuild, and download any missing model files |
 | `GEMINI_API_KEY= ./recap.sh` | Start with a key from your shell switched off (useful for testing without spending credit) |
 
 **First run checklist**
 1. **Settings**: paste at least one API key (Claude, OpenAI or Gemini), or leave them empty to use *Algorithm only*.
 2. **Projects**: use **+ New project** to add a short test clip.
 3. Click **Scan & analyze**, review the **Story** tab, set the **Look** tab, then click **Recap now** and **Export**.
+
+---
+
+## Clean rebuild and moving between Mac and Ubuntu
+
+The project folder can live on an external drive that you move between a Mac and an Ubuntu computer.
+
+**What is shared and what is not**
+
+| | Where it lives | Shared between computers? |
+|---|---|---|
+| Code, `.env`, `data/`, `models/` | the project folder | ✅ yes: these work on both systems |
+| Python packages | each computer's own disk: `~/.cache/movie-recapper/venv-<system>-<cpu>` | ❌ no: each computer has its own |
+| Node packages | `frontend/node_modules/` | ❌ no: reinstalled automatically when the system changes |
+| Built dashboard | `frontend/dist/` | ✅ yes: plain HTML and JavaScript |
+
+Installed packages contain programs built for one system, so a Mac's packages don't run on Ubuntu and the other way round. That's why the Python packages stay on each computer, not on the drive. `./recap.sh` handles this by itself, so switching computers needs no extra step.
+
+**`./build-no-cache.sh`: start fresh**
+
+Like `docker compose build --no-cache`, it throws away the installed packages and builds them again for the computer you're on. Use it the first time on a new computer, or whenever something is broken (for example `ImportError` or `ModuleNotFoundError` when the server starts).
+
+```bash
+./build-no-cache.sh            # clean rebuild
+./build-no-cache.sh --models   # clean rebuild, and download any missing model files
+./recap.sh                     # then start the app
+```
+
+| It deletes and rebuilds | It never touches |
+|---|---|
+| this computer's Python packages | your code |
+| `frontend/node_modules/`, `frontend/dist/` | `.env` (settings and keys) |
+| `__pycache__/` folders | `data/` (projects and videos) |
+| `._*` files macOS leaves on exFAT drives | `models/` |
+| an old `.venv/` inside the project folder | |
+
+On Ubuntu with an NVIDIA GPU it also installs the `nvidia` extra.
+
+**exFAT drives.** Drives shared between macOS and Linux are usually exFAT. The scripts set `UV_LINK_MODE=copy` so uv copies files instead of linking them, which fails on exFAT. To keep the Python packages somewhere else, set `RECAP_VENV=/path/to/venv` before running either script.
 
 ---
 
@@ -392,7 +444,7 @@ The app uses model files that are already on disk and **never downloads models b
 | MediaPipe face detector | `models/face/blaze_face_full_range.tflite` |
 | mlx-whisper / faster-whisper small | `~/.cache/huggingface` (used when those extras are installed) |
 
-To set up a new machine:
+To download the missing ones in one go, run `./build-no-cache.sh --models`. Or by hand:
 
 ```bash
 curl -L -o models/whisper/ggml-large-v3-turbo.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
@@ -421,7 +473,10 @@ The tests use a temporary data folder and an in-memory key store, so they never 
 
 | Symptom | Fix |
 |---|---|
-| `address already in use` on port 8765 | Another copy is running. Open the URL, or stop it with `lsof -ti tcp:8765 \| xargs kill` |
+| Can't find the address of the dashboard | Look for the green *dashboard is running* box in the Terminal: it shows the URL and port |
+| `address already in use` on port 8765 | `./recap.sh` now moves to the next free port by itself. To free 8765: `lsof -ti tcp:8765 \| xargs kill` |
+| `ImportError` / `ModuleNotFoundError` when the server starts | Installed packages are broken or from another system: run `./build-no-cache.sh` |
+| Moved the drive to the other computer and the dashboard won't build | Run `./build-no-cache.sh` |
 | "Copyright text needs an ffmpeg with libass" | `brew install ffmpeg-full`. It is used only for steps that draw text |
 | Burmese text shows boxes | Install Noto Sans Myanmar or Padauk |
 | "whisper-cli not found" | `brew install whisper-cpp`, or choose another engine in Settings |
