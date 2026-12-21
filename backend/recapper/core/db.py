@@ -117,7 +117,8 @@ def update_project(slug: str, *, meta: dict | None = None, files: dict | None = 
         if files is not None:
             p.files_json = json.dumps({**p.files, **files})
         if config is not None:
-            p.config_json = json.dumps({**p.config, **config})
+            merged = {**p.config, **config}
+            p.config_json = json.dumps({k: v for k, v in merged.items() if v is not None})  # None = unset
         s.add(p)
         s.commit()
         s.refresh(p)

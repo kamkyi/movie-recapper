@@ -16,6 +16,12 @@ class OllamaProvider:
     name = "ollama"
     title = "Ollama (local)"
 
+    def __init__(self, model: str | None = None, vision_only: bool = False):
+        """model: use this model instead of the Settings/.env one (scenes use a local vision model).
+        vision_only: this instance is for pictures; it can look only if a vision model was found."""
+        self._model = model
+        self._vision_only = vision_only
+
     def _host(self) -> str:
         return get_settings().ollama_host.rstrip("/")
 
@@ -35,10 +41,14 @@ class OllamaProvider:
         return ok
 
     def model(self) -> str:
-        return llm_models.effective("ollama")
+        if self._vision_only:
+            return self._model or ""
+        return self._model or llm_models.effective("ollama")
 
     @property
     def vision(self) -> bool:
+        if self._vision_only:
+            return bool(self._model)
         m = self.model().lower()
         return any(k in m for k in ("llava", "vision", "gemma3", "vl", "minicpm-v", "moondream"))
 

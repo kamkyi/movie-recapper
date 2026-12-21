@@ -58,14 +58,14 @@ class StepContext:
         db.update_project(self.slug, files={role: str(path.relative_to(self.dir))})
 
     def option(self, key: str, default: Any = None) -> Any:
-        """Job param > project config > project defaults (recapper.pipeline.options) > given default."""
+        """Job param > project config > app-wide defaults > built-in defaults (pipeline.options) > given default."""
         if key in self.params:
             return self.params[key]
         cfg = self.project.config
         if key in cfg:
             return cfg[key]
-        from recapper.pipeline.options import DEFAULTS
-        return DEFAULTS.get(key, default)
+        from recapper.pipeline.options import default as app_default
+        return app_default(key, default)
 
     @property
     def preview(self) -> bool:

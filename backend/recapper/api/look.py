@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from recapper.core import db
 from recapper.core.paths import project_dir
 from recapper.pipeline import brand
-from recapper.pipeline.options import DEFAULTS, out_size
+from recapper.pipeline.options import DEFAULTS, default, out_size
 from recapper.pipeline.steps import reframe
 from recapper.services import export as exporter
 from recapper.services import ffmpeg
@@ -49,7 +49,7 @@ def render_sample(p: db.Project, t: float, seconds: float, options: dict) -> Pat
     unknown = [k for k in options if k not in DEFAULTS]
     if unknown:
         raise ValueError(f"Unknown settings: {', '.join(unknown)}")
-    o = {k: options.get(k, p.config.get(k, DEFAULTS.get(k))) for k in reframe.KEYS}
+    o = {k: options.get(k, p.config.get(k, default(k))) for k in reframe.KEYS}
     src = Path(p.source_path)
     dur = p.meta.get("duration") or ffmpeg.duration(src)
     length = max(1.0, min(float(seconds) or 1.0, 10.0))
@@ -216,7 +216,7 @@ async def delete_logo(slug: str) -> dict:
 
 class ExportIn(BaseModel):
     which: str = "final"          # final | preview
-    dest: str | None = None       # a folder; omitted = open the macOS folder picker
+    dest: str | None = None       # a folder; omitted = open the system folder picker (macOS / Linux)
 
 
 @router.post("/{slug}/export")
@@ -235,7 +235,8 @@ async def export(slug: str, body: ExportIn) -> dict:
         try:
             folder = await run_in_threadpool(exporter.choose_folder, db.get_setting("export_dir"))
         except exporter.PickerUnavailable as e:
-            return {"ok": False, "need_path": True, "error": str(e)}
+            return {"ok": False, "need_path": True, "error": str(e),
+                    "default_dir": str(exporter.default_folder(db.get_setting("export_dir")))}
         if folder is None:
             return {"ok": False, "cancelled": True}
     title = f"{p.name} recap" if body.which == "final" else f"{p.name} preview"

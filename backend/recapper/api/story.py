@@ -9,7 +9,7 @@ from recapper.core import db
 from recapper.core.paths import project_dir
 from recapper.llm import registry
 from recapper.pipeline.base import get_step
-from recapper.pipeline.options import DEFAULTS
+from recapper.pipeline.options import DEFAULTS, GLOBAL_KEYS, effective_defaults
 from recapper.pipeline.steps import ANALYZE_PIPELINE, FULL_PIPELINE, PREVIEW_PIPELINE, RECAP_PIPELINE
 from recapper.pipeline.steps._util import list_videos
 from recapper.pipeline.steps.narrate import read_lines
@@ -41,7 +41,9 @@ async def pipelines() -> dict:
 async def get_config(slug: str) -> dict:
     p = _project(slug)
     cfg = {k: v for k, v in p.config.items() if k != "clips"}
-    return {"defaults": DEFAULTS, "config": cfg, "effective": {**DEFAULTS, **cfg}}
+    defaults = effective_defaults()          # built-in + Settings page, before this project's own values
+    return {"defaults": defaults, "builtin": DEFAULTS, "config": cfg, "effective": {**defaults, **cfg},
+            "global_keys": sorted(GLOBAL_KEYS)}
 
 
 @router.put("/projects/{slug}/config")
@@ -50,8 +52,16 @@ async def put_config(slug: str, body: dict) -> dict:
     unknown = [k for k in body if k not in DEFAULTS]
     if unknown:
         raise HTTPException(400, f"Unknown settings: {', '.join(unknown)}")
-    db.update_project(slug, config=body)
+    db.update_project(slug, config=body)     # a null value removes the project's own value
     return await get_config(slug)
+
+
+def _story_llm() -> dict:
+    """The LLM status, with 'active' = the AI the Story category (Settings page) uses."""
+    from recapper.llm import tasks
+    st = registry.status()
+    cands = tasks.candidates("story")
+    return {**st, "active": cands[0].name if cands else None, "algorithm_only": not cands}
 
 
 @router.get("/projects/{slug}/story")
@@ -66,7 +76,7 @@ async def story(slug: str) -> dict:
         cues = srt.read(root / rel)
         quality = transcript_quality(cues, p.meta.get("duration") or (cues[-1].end if cues else 0))
     return {
-        "llm": registry.status(),
+        "llm": _story_llm(),
         "vision_ready": vision_ready(),
         "quality": quality,
         "scene_notes": load_json(root / SCENE_NOTES_FILE),

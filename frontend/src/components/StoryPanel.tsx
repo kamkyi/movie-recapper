@@ -33,7 +33,7 @@ export default function StoryPanel({ slug, version, onChanged }: { slug: string;
   const [ignore, setIgnore] = useState(false);
   const [title, setTitle] = useState("");
   const [knowledge, setKnowledge] = useState(false);
-  const [look, setLook] = useState(false);
+  const [look, setLook] = useState("auto");
   const [seek, setSeek] = useState<number | null>(null);
   const [lines, setLines] = useState<string[]>([]);
   const [msg, setMsg] = useState("");
@@ -48,7 +48,8 @@ export default function StoryPanel({ slug, version, onChanged }: { slug: string;
       setIgnore(Boolean(c.effective.ignore_gaps));
       setTitle(String(c.effective.movie_title ?? ""));
       setKnowledge(Boolean(c.effective.use_film_knowledge));
-      setLook(Boolean(c.effective.look_scenes));
+      const v = c.effective.look_scenes;
+      setLook(v === true ? "true" : v === false ? "false" : String(v ?? "auto"));
     });
   }, [slug, version]);
 
@@ -60,7 +61,8 @@ export default function StoryPanel({ slug, version, onChanged }: { slug: string;
 
   const saveStoryInput = async () => {
     await api.saveConfig(slug, {
-      plot_summary: summary, ignore_gaps: ignore, movie_title: title, use_film_knowledge: knowledge, look_scenes: look,
+      plot_summary: summary, ignore_gaps: ignore, movie_title: title, use_film_knowledge: knowledge,
+      look_scenes: look === "true" ? true : look === "false" ? false : "auto",
     });
     setMsg("Saved. Press Scan & analyze again (with 'redo' ticked) to rewrite the story with this help.");
   };
@@ -155,10 +157,14 @@ export default function StoryPanel({ slug, version, onChanged }: { slug: string;
               <input type="checkbox" checked={knowledge} onChange={(e) => setKnowledge(e.target.checked)} />
               Let the AI use what it knows about this film (marked “from film knowledge”)
             </label>
-            <label className="flex items-center gap-2" title={d.vision_ready ? "" : "Needs a Claude, OpenAI or Gemini key"}>
-              <input type="checkbox" checked={look} disabled={!d.vision_ready && !look} onChange={(e) => setLook(e.target.checked)} />
-              Look at scenes: send one small frame per scene (up to 120) to the AI
-              <span className="text-amber-300/80">· uses more API credit</span>
+            <label className="flex flex-wrap items-center gap-2" title={d.vision_ready ? "" : "Needs a vision model: a local one in Ollama, or a Gemini / Claude / OpenAI key (Settings → Scenes)"}>
+              Look at scenes (AI vision):
+              <select className="rounded border border-zinc-800 bg-zinc-900 px-1 py-0.5" value={look} onChange={(e) => setLook(e.target.value)}>
+                <option value="auto">Auto: only where the subtitles leave holes</option>
+                <option value="true">Always: up to 120 frames over the whole film</option>
+                <option value="false">Off</option>
+              </select>
+              {!d.vision_ready && <span className="text-amber-300/80">· no vision AI set up</span>}
             </label>
           </div>
         </div>

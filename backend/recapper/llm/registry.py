@@ -70,8 +70,14 @@ class Reply:
 def complete(system: str, user: str, json_schema: dict | None = None, *, effort: str = "medium",
              max_tokens: int = 16000, providers: dict[str, Provider] | None = None,
              chosen: str | None = None, order: list[str] | None = None,
-             images: list[bytes] | None = None) -> Reply:
-    cands = candidates(providers, chosen, order)
+             images: list[bytes] | None = None, task: str | None = None,
+             skip: tuple[str, ...] = ()) -> Reply:
+    if task:     # per-category choice from the Settings page (recapper.llm.tasks)
+        from recapper.llm import tasks
+        cands = tasks.candidates(task)
+    else:
+        cands = candidates(providers, chosen, order)
+    cands = [p for p in cands if p.name not in skip]     # e.g. one that keeps returning bad JSON
     if images:
         cands = [p for p in cands if getattr(p, "vision", False)]
         if not cands:
@@ -88,7 +94,8 @@ def complete(system: str, user: str, json_schema: dict | None = None, *, effort:
         except LLMError as e:
             failed = p.model()
             # On Auto, a retired model (HTTP 404) is swapped for the newest one the provider offers.
-            if "HTTP 404" in str(e) and providers is None and not llm_models.pinned(p.name):
+            if ("HTTP 404" in str(e) and providers is None and not llm_models.pinned(p.name)
+                    and not getattr(p, "_vision_only", False)):
                 new = llm_models.heal(p.name, failed)
                 if new:
                     log.warning("LLM %s: model %s is gone, switching Auto to %s", p.name, failed, new)

@@ -20,9 +20,35 @@ def vad_model() -> Path | None:
     return hits[-1] if hits else None
 
 
+FACE_URL = ("https://storage.googleapis.com/mediapipe-models/face_detector/"
+            "blaze_face_full_range/float16/latest/blaze_face_full_range.tflite")
+
+
 def face_model() -> Path | None:
     p = models_dir() / "face" / "blaze_face_full_range.tflite"
     return p if p.is_file() else None
+
+
+def ensure_face_model() -> Path:
+    """The MediaPipe face model, downloaded once (about 1 MB) if it is not on disk yet."""
+    found = face_model()
+    if found:
+        return found
+    import urllib.request
+    dst = models_dir() / "face" / "blaze_face_full_range.tflite"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    part = dst.with_name(dst.name + ".part")
+    try:
+        with urllib.request.urlopen(FACE_URL, timeout=60) as r, part.open("wb") as f:
+            shutil.copyfileobj(r, f)
+        if part.stat().st_size < 100_000:
+            raise OSError("download too small")
+        part.replace(dst)
+    except OSError as e:
+        part.unlink(missing_ok=True)
+        raise FileNotFoundError(f"Face model missing and the download failed ({e}). Put "
+                                f"blaze_face_full_range.tflite in {dst.parent} (see README).") from e
+    return dst
 
 
 def hf_cached(prefix: str) -> list[str]:

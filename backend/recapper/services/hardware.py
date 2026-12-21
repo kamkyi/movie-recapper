@@ -126,11 +126,21 @@ def info() -> dict:
         "ubuntu_recommended_driver": recommended,
         "encoders": encoders,
         "best_encoder": ffmpeg.best_encoder(),
+        "face_detection": _face_status(),
         "ffmpeg": shutil.which("ffmpeg"),
         "warnings": warnings,
         "suggestions": suggestions(system, platform.machine(), gpus, ram),
         "driver_help": _driver_help(system, gpus),
     }
+
+
+def _face_status() -> dict:
+    """Where MediaPipe face tracking runs (GPU or CPU) and the measured speed of each."""
+    try:
+        from recapper.services import face_device
+        return face_device.status()
+    except Exception as e:          # mediapipe missing or broken: report, never break the page
+        return {"error": str(e)[:200]}
 
 
 def suggestions(system: str, machine: str, gpus: list[dict], ram: int) -> list[str]:
@@ -144,7 +154,10 @@ def suggestions(system: str, machine: str, gpus: list[dict], ram: int) -> list[s
             tips.append("8 GB RAM: use a cloud LLM; local models above 3B won't fit.")
     elif nvidia:
         vram = max((g.get("vram_mb") or 0) for g in nvidia)
-        if vram and vram < 3000:
+        if all(LEGACY_GPU.search(g["name"]) for g in nvidia):
+            tips.append("Transcription: faster-whisper medium on the CPU (int8). This GPU (GTX 900 / Maxwell) is "
+                        "too old for faster-whisper's GPU code; it is still used for video encoding (NVENC).")
+        elif vram and vram < 3000:
             tips.append(f"{vram} MB VRAM: faster-whisper medium int8 at most; large-v3 won't fit. "
                         "Use a cloud API for large-v3.")
         else:

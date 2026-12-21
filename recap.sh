@@ -45,12 +45,12 @@ case "$OS" in
 esac
 
 # ---------------------------------------------------------------- tools
+ensure_uv
+ensure_node
 missing=0
 need() { command -v "$1" >/dev/null || { warn "missing: $1 ($2)"; missing=1; }; }
 need ffmpeg  "brew install ffmpeg  |  sudo apt install ffmpeg"
 need ffprobe "comes with ffmpeg"
-need uv      "curl -LsSf https://astral.sh/uv/install.sh | sh"
-need node    "https://nodejs.org (20 or newer)"
 command -v whisper-cli >/dev/null || warn "whisper-cli not found: local whisper.cpp transcription is off (brew install whisper-cpp)"
 [ -n "$(ls models/whisper/ggml-*.bin 2>/dev/null)" ] && say "whisper model: $(ls models/whisper/ggml-*.bin | head -1 | xargs basename)" \
   || warn "no whisper.cpp model in models/whisper/ (see README.md)"

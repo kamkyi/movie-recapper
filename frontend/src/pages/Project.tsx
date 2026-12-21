@@ -127,7 +127,7 @@ export default function Project() {
     try {
       let r = await api.exportRecap(slug, "final");
       if (r.need_path) {
-        const dest = window.prompt(`${r.error ?? "No folder picker here"}. Type a folder to save the recap in:`, "~/Movies");
+        const dest = window.prompt(`${r.error ?? "No folder picker here"}. Type a folder to save the recap in:`, r.default_dir ?? "~");
         r = dest ? await api.exportRecap(slug, "final", dest) : { ok: false, cancelled: true };
       }
       if (r.ok) setExported(r);
@@ -207,7 +207,7 @@ export default function Project() {
       {exported?.ok && (
         <div className="flex items-center gap-3 rounded border border-emerald-800 bg-emerald-950/40 px-3 py-2 text-sm text-emerald-200">
           Exported to <span className="truncate font-mono text-xs">{exported.path}</span>
-          <button className="btn-ghost ml-auto" onClick={() => api.reveal(slug, exported.path!)}>Show in Finder</button>
+          <button className="btn-ghost ml-auto" onClick={() => api.reveal(slug, exported.path!)}>{navigator.platform.startsWith("Mac") ? "Show in Finder" : "Show in folder"}</button>
           <button className="text-zinc-400 hover:text-white" onClick={() => setExported(null)}>✕</button>
         </div>
       )}

@@ -5,8 +5,11 @@ from pydantic import BaseModel
 from recapper.core import db, secrets
 from recapper.llm import models as llm_models
 from recapper.llm import registry
+from recapper.llm import tasks as ai_tasks
 from recapper.llm.base import LLMError
+from recapper.pipeline import options
 from recapper.pipeline.transcribe import engines
+from recapper.services import face_device
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -15,6 +18,10 @@ class SettingsIn(BaseModel):
     llm_provider: str | None = None        # auto | claude | openai | gemini | ollama
     transcribe_engine: str | None = None   # auto | whisper_cpp | mlx | faster_whisper | openai
     llm_models: dict[str, str] | None = None  # provider -> model name, or "auto"
+    ai: dict[str, str] | None = None          # category -> provider or "auto", e.g. {"story": "gemini"}
+    ai_scenes_ollama_model: str | None = None  # local vision model for scenes, or "auto"
+    face_device: str | None = None            # auto | gpu | cpu
+    defaults: dict | None = None              # app-wide project defaults; null value = built-in default
 
 
 PROVIDER_KEYS = {"claude": "anthropic_api_key", "openai": "openai_api_key", "gemini": "gemini_api_key"}
@@ -37,6 +44,12 @@ async def get_settings_view() -> dict:
         **(await run_in_threadpool(keys_view)),
         "transcribe_engine": db.get_setting("transcribe_engine", "auto"),
         "engines": [e.__dict__ for e in await run_in_threadpool(engines.describe)],
+        "ai": await run_in_threadpool(lambda: {t: ai_tasks.status(t) for t in ai_tasks.TASKS}),
+        "face": await run_in_threadpool(face_device.status),
+        "defaults": options.effective_defaults(),
+        "builtin": options.DEFAULTS,
+        "custom": options.global_defaults(),
+        "categories": options.CATEGORIES,
     }
 
 
@@ -58,6 +71,26 @@ async def put_settings(body: SettingsIn) -> dict:
         if body.transcribe_engine != "auto" and body.transcribe_engine not in engines.all_engines():
             raise HTTPException(400, f"Unknown engine {body.transcribe_engine}")
         db.set_setting("transcribe_engine", body.transcribe_engine)
+    for task, value in (body.ai or {}).items():
+        if task not in ai_tasks.TASKS:
+            raise HTTPException(400, f"Unknown category {task}")
+        if value != "auto" and value not in registry.PROVIDERS:
+            raise HTTPException(400, f"Unknown provider {value}")
+        ai_tasks.set_choice(task, value)
+    if body.ai_scenes_ollama_model is not None:
+        m = body.ai_scenes_ollama_model.strip() or "auto"
+        if any(c.isspace() for c in m):
+            raise HTTPException(400, "Bad model name")
+        db.set_setting("ai_scenes_ollama_model", m)
+    if body.face_device is not None:
+        if body.face_device not in face_device.CHOICES:
+            raise HTTPException(400, f"face_device must be one of {', '.join(face_device.CHOICES)}")
+        db.set_setting("face_device", body.face_device)
+    if body.defaults:
+        try:
+            options.set_global_defaults(body.defaults)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
     return await get_settings_view()
 
 

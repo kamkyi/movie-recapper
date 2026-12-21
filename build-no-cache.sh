@@ -24,9 +24,8 @@ done
 say()  { printf '\033[1;34m[build]\033[0m %s\n' "$*"; }
 die()  { printf '\033[1;31m[build]\033[0m %s\n' "$*" >&2; exit 1; }
 
-command -v uv   >/dev/null || die "missing: uv (curl -LsSf https://astral.sh/uv/install.sh | sh)"
-command -v node >/dev/null || die "missing: node (https://nodejs.org, 20 or newer)"
-command -v npm  >/dev/null || die "missing: npm (comes with node)"
+ensure_uv
+ensure_node
 
 EXTRA=()
 if [ "$(uname -s)" = Linux ] && command -v nvidia-smi >/dev/null && nvidia-smi >/dev/null 2>&1; then
@@ -60,7 +59,14 @@ if [ "$MODELS" -eq 1 ]; then
   }
   get models/whisper/ggml-large-v3-turbo.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
   get models/vad/ggml-silero-v5.1.2.bin      https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin
-  get models/face/blaze_face_full_range.tflite https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_full_range/float16/latest/blaze_face_full_range.tflite
+fi
+# The face model is tiny (1 MB) and face tracking needs it: always fetch it.
+FACE=models/face/blaze_face_full_range.tflite
+if [ ! -s "$FACE" ] && command -v curl >/dev/null; then
+  say "downloading $FACE"
+  mkdir -p models/face
+  curl -fsSL -o "$FACE.part" https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_full_range/float16/latest/blaze_face_full_range.tflite \
+    && mv "$FACE.part" "$FACE" || say "face model download failed (the app retries on first use)"
 fi
 
 # ---------------------------------------------------------------- check

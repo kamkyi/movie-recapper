@@ -61,16 +61,55 @@ export type Project = {
 };
 
 export type KeyInfo = { set: boolean; hint: string | null; source: string | null; saved: boolean };
+export type AiOption = { name: string; title: string; configured: boolean; usable: boolean; model: string };
+export type AiTask = {
+  task: string;
+  title: string;
+  choice: string;
+  auto_order: string[];
+  active: string | null;
+  active_model: string | null;
+  chain: string[];
+  options: AiOption[];
+  ollama_model_choice?: string;
+  ollama_model?: string | null;
+};
+export type FaceStatus = {
+  choice: string;
+  gpu_possible: boolean;
+  model: boolean;
+  last_used: string | null;
+  cpu_fps: number | null;
+  gpu_fps: number | null;
+  gpu_error: string | null;
+  auto: string | null;
+  error?: string;
+};
 export type SettingsView = {
   llm: LlmStatus;
   transcribe_engine: string;
   engines: EngineInfo[];
   backend: string;
   keys: Record<string, KeyInfo>;
+  ai: Record<string, AiTask>;
+  face: FaceStatus;
+  defaults: Config;
+  builtin: Config;
+  custom: Config;
+  categories: Record<string, string[]>;
+};
+export type SettingsIn = {
+  llm_provider?: string;
+  transcribe_engine?: string;
+  llm_models?: Record<string, string>;
+  ai?: Record<string, string>;
+  ai_scenes_ollama_model?: string;
+  face_device?: string;
+  defaults?: Record<string, string | number | boolean | null>;
 };
 export type LogoInfo = { project_logo: boolean; default_logo: boolean; has_logo: boolean; animated: boolean };
 export type DeleteInfo = { folder: string; folder_bytes: number; source: string; source_inside: boolean; source_bytes: number };
-export type ExportResult = { ok: boolean; path?: string; bytes?: number; cancelled?: boolean; need_path?: boolean; error?: string };
+export type ExportResult = { ok: boolean; path?: string; bytes?: number; cancelled?: boolean; need_path?: boolean; error?: string; default_dir?: string };
 type Steps = { name: string; title: string }[];
 
 export type Segment = {
@@ -226,7 +265,7 @@ export const api = {
   system: () => request<SystemInfo>("/api/system"),
   pipelines: () => request<{ full: Steps; preview: Steps; analyze: Steps; recap: Steps }>("/api/pipelines"),
   config: (slug: string) => request<{ defaults: Config; config: Config; effective: Config }>(`/api/projects/${slug}/config`),
-  saveConfig: (slug: string, body: Config) =>
+  saveConfig: (slug: string, body: Record<string, string | number | boolean | null>) =>
     request<{ defaults: Config; config: Config; effective: Config }>(`/api/projects/${slug}/config`, json("PUT", body)),
   story: (slug: string) => request<StoryData>(`/api/projects/${slug}/story`),
   saveNarration: (slug: string, lines: string[]) =>
@@ -235,7 +274,7 @@ export const api = {
   settings: () => request<SettingsView>("/api/settings"),
   providerModels: (provider: string) =>
     request<{ models: string[]; choice: string; auto_model: string }>(`/api/settings/models/${provider}`),
-  saveSettings: (body: { llm_provider?: string; transcribe_engine?: string; llm_models?: Record<string, string> }) =>
+  saveSettings: (body: SettingsIn) =>
     request<SettingsView>("/api/settings", json("PUT", body)),
   testLlm: (provider?: string) =>
     request<{ ok: boolean; provider?: string; model?: string; reply?: string; error?: string; fell_back_from?: string[] }>(

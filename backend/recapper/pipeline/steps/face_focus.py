@@ -13,7 +13,7 @@ import numpy as np
 
 from recapper.pipeline.base import Report, Step, StepContext, StepSkipped, register, track
 from recapper.pipeline.steps._util import list_videos, up_to_date
-from recapper.services import models
+from recapper.services import face_device, ffmpeg, models
 
 os.environ.setdefault("GLOG_minloglevel", "2")
 os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
@@ -22,33 +22,14 @@ OUT_W, OUT_H = 1080, 1920
 DEFAULTS = {"crf": 20, "min_confidence": 0.5, "smooth_seconds": 0.6, "cut_threshold": 40.0}
 
 
-class _QuietStderr:
-    """Hide the INFO lines MediaPipe prints straight to fd 2 while the detector starts and stops."""
-
-    def __enter__(self):
-        self.saved = os.dup(2)
-        devnull = os.open(os.devnull, os.O_WRONLY)
-        os.dup2(devnull, 2)
-        os.close(devnull)
-
-    def __exit__(self, *exc):
-        os.dup2(self.saved, 2)
-        os.close(self.saved)
+_QuietStderr = face_device.QuietStderr
 
 
 def detect_track(path: Path, opts: dict, report) -> tuple[list, list, float, int, int]:
     import cv2
     import mediapipe as mp
-    from mediapipe.tasks.python import BaseOptions, vision
 
-    model = models.face_model()
-    if model is None:
-        raise FileNotFoundError(f"Face model not found in {models.models_dir() / 'face'}")
-    det_opts = vision.FaceDetectorOptions(
-        base_options=BaseOptions(model_asset_path=str(model)),
-        running_mode=vision.RunningMode.VIDEO,
-        min_detection_confidence=opts["min_confidence"],
-    )
+    model = models.ensure_face_model()
     cap = cv2.VideoCapture(str(path))
     if not cap.isOpened():
         raise RuntimeError(f"Cannot open {path}")
@@ -56,8 +37,8 @@ def detect_track(path: Path, opts: dict, report) -> tuple[list, list, float, int
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     xs, cuts, prev = [], [], None
     w = h = 0
-    with _QuietStderr():
-        det = vision.FaceDetector.create_from_options(det_opts)
+    det, device = face_device.make_detector(model, opts["min_confidence"])
+    report(0.0, f"detecting faces ({device.upper()})")
     try:
         i = 0
         while True:
@@ -78,10 +59,9 @@ def detect_track(path: Path, opts: dict, report) -> tuple[list, list, float, int
                 xs.append(None)
             i += 1
             if total and i % 25 == 0:
-                report(i / total, "detecting faces")
+                report(i / total, f"detecting faces ({device.upper()})")
     finally:
-        with _QuietStderr():
-            det.close()
+        face_device.close(det)
         cap.release()
     return xs, cuts, fps, w, h
 
@@ -119,10 +99,15 @@ def render(path: Path, centers: np.ndarray, fps: float, w: int, h: int, tmp_vide
     if crop_w > w:
         raise RuntimeError(f"{path.name}: frame {w}x{h} is narrower than 9:16; nothing to crop")
     scale = OUT_H / h
+    # NVIDIA GPU: encode with NVENC (much faster, frees the CPU). Elsewhere (macOS included): x264 as before.
+    if ffmpeg.pick_encoder("auto") == "h264_nvenc":
+        codec = ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", str(crf + 3), "-b:v", "0"]
+    else:
+        codec = ["-c:v", "libx264", "-preset", "medium", "-crf", str(crf)]
     enc = track(subprocess.Popen(
         ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
          "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{OUT_W}x{OUT_H}", "-r", f"{fps}", "-i", "-",
-         "-an", "-c:v", "libx264", "-preset", "medium", "-crf", str(crf), "-pix_fmt", "yuv420p", str(tmp_video)],
+         "-an", *codec, "-pix_fmt", "yuv420p", str(tmp_video)],
         stdin=subprocess.PIPE,
     ))
     cap = cv2.VideoCapture(str(path))
@@ -162,7 +147,8 @@ def focus_clip(src: Path, dst: Path, opts: dict, report) -> str:
                         "-i", str(tmp_video), "-i", str(src), "-map", "0:v:0", "-map", "1:a?",
                         "-c", "copy", "-shortest", "-movflags", "+faststart", str(partial)], check=True)
         partial.replace(dst)
-        return f"face in {hits * 100 // len(xs)}% of frames, {len(cuts)} cuts"
+        return (f"face in {hits * 100 // len(xs)}% of frames, {len(cuts)} cuts "
+                f"(detect: {(face_device.last_used or 'cpu').upper()})")
     finally:
         tmp_video.unlink(missing_ok=True)
         partial.unlink(missing_ok=True)

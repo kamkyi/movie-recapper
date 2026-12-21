@@ -1,5 +1,9 @@
-"""Default project settings. A project's config (Project page -> Settings) overrides these,
-and a job's params override both. The old scripts' values are the defaults where they exist."""
+"""Default project settings.
+
+Order, last wins: DEFAULTS below < the app-wide defaults from the Settings page (by category, for
+GLOBAL_KEYS only) < a project's own config (Project page -> Settings) < a job's params.
+The old scripts' values are the defaults where they exist."""
+import json
 
 DEFAULTS: dict = {
     # ---- story / plan
@@ -53,7 +57,8 @@ DEFAULTS: dict = {
     # ---- story helpers
     "movie_title": "",               # e.g. "The Dark Knight (2008)"
     "use_film_knowledge": False,     # let the AI fill holes from what it knows about this film
-    "look_scenes": False,            # send one frame per scene to a vision LLM (costs credits)
+    "look_scenes": "auto",           # auto: only when the subtitles have holes, and only there | True | False
+    "scene_threshold": 27.0,         # PySceneDetect ContentDetector: lower = more cuts
 
     # ---- audio / render
     "audio_mode": "duck",            # duck (movie dips under the voice) | fixed (movie at bg_volume)
@@ -76,3 +81,48 @@ def out_size(ratio: str, short_side: int) -> tuple[int, int]:
     else:
         w, h = short_side * rw / rh, short_side
     return int(round(w / 2) * 2), int(round(h / 2) * 2)
+
+
+# ---------------------------------------------------------------- app-wide defaults (Settings page)
+# Keys the Settings page may set for every project, by category. Look-tab keys (shape, crop,
+# background, logo, text) stay per project and are not here.
+CATEGORIES: dict[str, list[str]] = {
+    "story": ["narration_language", "segments", "target_minutes", "chars_per_second", "use_film_knowledge"],
+    "scenes": ["scene_threshold", "look_scenes"],
+    "voice": ["voice", "rate", "pitch", "fx"],
+    "transcription": ["language"],
+    "sound": ["audio_mode", "duck_volume", "bg_volume", "align_narration", "tail", "captions", "caption_font"],
+    "video": ["resolution", "quality", "encoder"],
+}
+GLOBAL_KEYS = {k for keys in CATEGORIES.values() for k in keys}
+_SETTING = "project_defaults"
+
+
+def global_defaults() -> dict:
+    from recapper.core import db
+    try:
+        data = json.loads(db.get_setting(_SETTING) or "{}")
+    except ValueError:
+        data = {}
+    return {k: v for k, v in data.items() if k in GLOBAL_KEYS}
+
+
+def set_global_defaults(changes: dict) -> dict:
+    """Merge changes into the app-wide defaults; a None value goes back to the built-in default."""
+    from recapper.core import db
+    bad = [k for k in changes if k not in GLOBAL_KEYS]
+    if bad:
+        raise ValueError(f"Not an app-wide setting: {', '.join(bad)}")
+    merged = {**global_defaults(), **changes}
+    merged = {k: v for k, v in merged.items() if v is not None}
+    db.set_setting(_SETTING, json.dumps(merged))
+    return merged
+
+
+def effective_defaults() -> dict:
+    return {**DEFAULTS, **global_defaults()}
+
+
+def default(key: str, fallback=None):
+    g = global_defaults()
+    return g[key] if key in g else DEFAULTS.get(key, fallback)
