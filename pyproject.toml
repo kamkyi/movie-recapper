@@ -1,6 +1,6 @@
 [project]
 name = "recapper"
-version = "0.1.0"
+version = "1.0.0"
 description = "Movie Recapper: local dashboard that turns a film into short Burmese-narrated recap clips"
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -25,7 +25,12 @@ dependencies = [
 # Apple GPU transcription (large download: pulls in torch). Install with: uv sync --extra mlx
 mlx = ["mlx-whisper>=0.4; sys_platform == 'darwin' and platform_machine == 'arm64'"]
 # NVIDIA transcription on Linux. Install with: uv sync --extra nvidia
-nvidia = ["faster-whisper>=1.1"]
+# cuBLAS / cuDNN: the CUDA 12 runtime faster-whisper needs on the GPU (no system CUDA toolkit needed).
+nvidia = [
+  "faster-whisper>=1.1",
+  "nvidia-cublas-cu12; sys_platform == 'linux'",
+  "nvidia-cudnn-cu12>=9,<10; sys_platform == 'linux'",
+]
 
 [dependency-groups]
 dev = ["pytest>=8"]

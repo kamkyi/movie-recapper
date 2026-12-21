@@ -69,7 +69,7 @@ def create_app() -> FastAPI:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     for h in logging.getLogger().handlers:
         h.addFilter(MaskSecrets())
-    app = FastAPI(title="Movie Recapper", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="Movie Recapper", version="1.0.0", lifespan=lifespan)
 
     @app.middleware("http")
     async def local_only(request: Request, call_next):
