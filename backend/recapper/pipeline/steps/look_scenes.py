@@ -14,7 +14,15 @@ from recapper.pipeline.story import (SCENE_NOTES_FILE, SCENES_FILE, hms, load_js
                                      transcript_quality)
 from recapper.pipeline.transcribe import srt
 
-BATCH = 12
+BATCH = 12              # frames per request for cloud models (Gemini, Claude, GPT)
+LOCAL_BATCH = 1         # small local vision models (moondream, qwen2.5vl:3b) look at one picture at a time
+
+
+def batch_size() -> int:
+    """One frame per request when the scenes AI is a local Ollama model, 12 for cloud models."""
+    from recapper.llm import tasks
+    cands = tasks.candidates("scenes")
+    return LOCAL_BATCH if cands and cands[0].name == "ollama" else BATCH
 MAX_FRAMES = 120
 GOOD_SCORE = 7          # transcript score (0-10) from which the story counts as readable without pictures
 
@@ -55,6 +63,38 @@ SCHEMA = {
 SYSTEM = """You describe key frames from a feature film so a writer can follow the plot where the
 subtitles are missing. For each numbered frame write one short English sentence: who is there
 (by appearance, e.g. "the man in the grey coat"), where, and what is happening. No guesses about names."""
+
+
+# Small local vision models (moondream) break on long instructions or a system message: they loop
+# ("Hogwarts, Hogwarts, ...") or start mid-word. This short prompt alone gives clean descriptions.
+LOCAL_PROMPT = "Describe this image."
+
+
+def clean_sentence(text: str) -> str:
+    """First one or two sentences of a small model's reply; '' if it is garbage (loops, wrong script)."""
+    import re
+    t = " ".join(text.split()).strip(' "')
+    for lead in ("The image features ", "The image shows ", "The image depicts ", "This image shows "):
+        if t.startswith(lead):            # "The image shows two men talking" -> "Two men talking"
+            t = t[len(lead)].upper() + t[len(lead) + 1:]
+            break
+    if not t:
+        return ""
+    letters = [c for c in t if c.isalpha()]
+    if not letters or sum(c.isascii() for c in letters) / len(letters) < 0.8:   # e.g. a loop of Thai letters
+        return ""
+    words = t.lower().split()
+    if len(words) >= 8 and len(set(words)) / len(words) < 0.4:                # the same words over and over
+        return ""
+    parts = re.split(r"(?<=[.!?])\s+", t)
+    return " ".join(parts[:2])[:300]
+
+
+def describe_one(image: bytes) -> tuple[str, str]:
+    """(sentence, 'provider/model') from the scenes AI for one frame, as plain text."""
+    from recapper.llm import registry
+    reply = registry.complete("", LOCAL_PROMPT, None, effort="low", max_tokens=120, images=[image], task="scenes")
+    return clean_sentence(reply.text), f"{reply.provider}/{reply.model}"
 
 
 def pick_scenes(scenes: list[dict], holes: list[tuple[float, float]], limit: int = MAX_FRAMES) -> list[int]:
@@ -100,15 +140,20 @@ class LookScenes(Step):
         if how == "auto" and holes:      # only the broken parts: fewer frames, less API credit
             idx = [i for i in idx if any(a <= scenes[i]["start"] < b for a, b in holes)] or idx
         notes, who = [], ""
-        for b in range(0, len(idx), BATCH):
+        size = batch_size()
+        for b in range(0, len(idx), size):
             ctx.check_cancel()
-            batch = idx[b:b + BATCH]
+            batch = idx[b:b + size]
             images = [(ctx.dir / scenes[i]["frame"]).read_bytes() for i in batch]
             listing = "\n".join(f"Frame {k + 1}: at {hms(scenes[i]['start'])[:8]}" for k, i in enumerate(batch))
             report(b / len(idx), f"Looking at frames {b + 1}-{b + len(batch)} of {len(idx)}")
-            data, who = ask_json(SYSTEM, f"{len(batch)} frames, in order:\n{listing}\n\n"
-                                 "Return one note per frame; index is the frame number (1-based).",
-                                 SCHEMA, effort="low", max_tokens=4000, required=("notes",), images=images)
+            if size == 1:      # small local model: one plain sentence, no JSON (they break it)
+                what, who = describe_one(images[0])
+                data = {"notes": [{"index": 1, "what": what}] if what else []}
+            else:
+                data, who = ask_json(SYSTEM, f"{len(batch)} frames, in order:\n{listing}\n\n"
+                                     "Return one note per frame; index is the frame number (1-based).",
+                                     SCHEMA, effort="low", max_tokens=4000, required=("notes",), images=images)
             for n in data.get("notes", []):
                 k = int(n.get("index", 0)) - 1
                 if 0 <= k < len(batch):

@@ -1,6 +1,7 @@
 """Project config, story/plan data, narration editing, results and file serving."""
 from pathlib import Path
 
+from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -35,6 +36,41 @@ async def pipelines() -> dict:
         return [{"name": n, "title": get_step(n).title} for n in names]
     return {"full": titled(FULL_PIPELINE), "preview": titled(PREVIEW_PIPELINE),
             "analyze": titled(ANALYZE_PIPELINE), "recap": titled(RECAP_PIPELINE)}
+
+
+SHORT = {"gemini": "Gemini", "claude": "Claude", "openai": "GPT", "ollama": "Ollama"}
+STORY_STEPS = ("story_check", "plan", "write_narration", "stranger_read")
+
+
+@router.get("/step-engines")
+async def step_engines() -> dict:
+    """What each AI step uses right now (from Settings), e.g. {"look_scenes": "Ollama · moondream"}."""
+    def work():
+        from recapper.core import db
+        from recapper.llm import tasks
+        from recapper.pipeline.transcribe import engines
+        out: dict[str, str] = {}
+
+        def ai(task: str) -> str:
+            c = tasks.candidates(task)
+            return f"{SHORT.get(c[0].name, c[0].title)} · {c[0].model().removesuffix(':latest')}" if c else "no AI set up"
+        out["look_scenes"] = ai("scenes")
+        story = ai("story")
+        for step in STORY_STEPS:
+            out[step] = story
+        try:
+            eng = engines.pick(db.get_setting("transcribe_engine", "auto") or "auto")
+            label = eng.title.split(" (")[0]
+            if eng.name == "faster_whisper":
+                from recapper.pipeline.transcribe.faster import pick_device
+                size = eng._model()
+                device, ctype, _ = pick_device(size)
+                label += f" · {size} · {device.upper()} {ctype}"
+            out["transcribe"] = label
+        except Exception as e:
+            out["transcribe"] = f"unavailable ({str(e)[:60]})"
+        return out
+    return await run_in_threadpool(work)
 
 
 @router.get("/projects/{slug}/config")

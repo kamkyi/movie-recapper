@@ -24,12 +24,14 @@ export default function StepList({
   doneHints,
   onRun,
   busy,
+  using = {},
 }: {
   steps: { name: string; title: string }[];
   jobs: Job[];
   doneHints: Record<string, boolean>;
   onRun: (step: string) => void;
   busy: boolean;
+  using?: Record<string, string>;
 }) {
   const runs = latestRuns(jobs);
   return (
@@ -43,6 +45,7 @@ export default function StepList({
               <span>
                 <span className="mr-2 text-zinc-500">{i + 1}.</span>
                 {p.title}
+                {using[p.name] && <span className="text-indigo-300/80"> / {using[p.name]}</span>}
               </span>
               <span className="flex items-center gap-3">
                 {status && <span className={`text-xs ${BADGE[status]}`}>{status}</span>}

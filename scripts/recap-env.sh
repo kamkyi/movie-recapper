@@ -23,22 +23,44 @@ install_node_modules() {
 # Both scripts call these after defining say/die.
 
 # uv: find it in the usual install folders, or install it for this user.
+sys_install() {  # sys_install <apt package> [brew package]: install a system tool for a fresh computer
+  if [ "$(uname -s)" = Darwin ]; then
+    command -v brew >/dev/null || die "missing: $1. Install Homebrew (https://brew.sh), then: brew install ${2:-$1}"
+    say "installing ${2:-$1} with Homebrew"
+    brew install "${2:-$1}" || die "brew install ${2:-$1} failed"
+  elif command -v apt-get >/dev/null; then
+    say "installing $1 (Ubuntu asks for your password once)"
+    sudo apt-get update -qq && sudo apt-get install -y "$1" || die "could not install $1: run  sudo apt install $1"
+  else
+    die "missing: $1 (install it with your system's package manager)"
+  fi
+}
+ensure_ffmpeg() {
+  command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null && return
+  sys_install ffmpeg
+  command -v ffprobe >/dev/null || die "ffmpeg installed but ffprobe is missing"
+}
 ensure_uv() {
   export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
   command -v uv >/dev/null && return
-  command -v curl >/dev/null || die "missing: uv, and curl to install it (sudo apt install curl)"
+  command -v curl >/dev/null || sys_install curl
   say "uv not found: installing it (https://astral.sh/uv)"
   curl -LsSf https://astral.sh/uv/install.sh | sh || die "uv install failed: see https://docs.astral.sh/uv/"
   command -v uv >/dev/null || die "uv installed but not on PATH: open a new terminal and run again"
 }
 
 # node 20+: use it if present, otherwise switch to (or install) 20 with nvm.
-node_major() { node -v 2>/dev/null | sed 's/^v\([0-9]*\).*/\1/'; }
+node_major() { { node -v 2>/dev/null || true; } | sed 's/^v\([0-9]*\).*/\1/'; }
 ensure_node() {
   local m; m="$(node_major)"
   [ -n "$m" ] && [ "$m" -ge 20 ] && return
   local nvm_sh="${NVM_DIR:-$HOME/.nvm}/nvm.sh"
-  [ -s "$nvm_sh" ] || die "need node 20 or newer (found: ${m:-none}). Install from https://nodejs.org or install nvm"
+  if [ ! -s "$nvm_sh" ]; then   # fresh computer: install nvm (no password needed), then Node 20 with it
+    command -v curl >/dev/null || sys_install curl
+    say "node ${m:-missing}: installing nvm (Node version manager) into ~/.nvm"
+    curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | PROFILE=/dev/null bash >/dev/null \
+      || die "nvm install failed: install Node 20 from https://nodejs.org"
+  fi
   say "node ${m:-missing} is too old: switching to node 20 with nvm"
   set +u; . "$nvm_sh"
   nvm use 20 >/dev/null 2>&1 || nvm install 20 || { set -u; die "nvm could not install node 20"; }

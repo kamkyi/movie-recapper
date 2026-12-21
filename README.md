@@ -12,7 +12,7 @@ Everything runs on your machine with native GPU acceleration: Metal and VideoToo
 - [Features](#features)
 - [Requirements](#requirements)
 - [Quick start](#quick-start)
-- [Clean rebuild and moving between Mac and Ubuntu](#clean-rebuild-and-moving-between-mac-and-ubuntu)
+- [Build, clean rebuild and moving between Mac and Ubuntu](#build-clean-rebuild-and-moving-between-mac-and-ubuntu)
 - [Step-by-step guide](#step-by-step-guide)
 - [Using the dashboard](#using-the-dashboard)
 - [Pipeline](#pipeline)
@@ -24,6 +24,7 @@ Everything runs on your machine with native GPU acceleration: Metal and VideoToo
 - [Models](#models)
 - [Development](#development)
 - [Troubleshooting](#troubleshooting)
+- [What's new](#whats-new)
 - [Roadmap](#roadmap)
 
 ---
@@ -34,14 +35,16 @@ Everything runs on your machine with native GPU acceleration: Metal and VideoToo
 |---|---|
 | **Workflow** | Two-step flow: **Scan & analyze**, then review and edit, then **Recap now**, then **Export** |
 | **Job control** | Live step-by-step progress with **Pause / Resume**, **Stop after this step / Continue** and **Cancel** |
-| **Transcription** | whisper.cpp (Metal) with Silero VAD, mlx-whisper, faster-whisper (CUDA) or the OpenAI API, picked by hardware |
+| **Transcription** | whisper.cpp (Metal) with Silero VAD, mlx-whisper, faster-whisper (CUDA, or CPU int8 on older GPUs) or the OpenAI API, picked by hardware |
 | **Story** | Transcript quality report, LLM story check, outline, clip plan, and editable Burmese narration |
-| **Weak transcripts** | Gaps shown on a timeline, your own plot summary, the movie title plus the AI's knowledge of the film, and an optional AI look at scene frames |
+| **Weak transcripts** | Gaps shown on a timeline, your own plot summary, the movie title plus the AI's knowledge of the film, and an AI look at scene frames that runs by itself only where the subtitles have holes |
+| **AI per job** | Settings by category (Story, Scenes, Voice, Transcription, Sound, Video). Story writing uses Gemini, then Claude; scene pictures use a local Ollama vision model, else Gemini. Each step shows the AI and model it uses |
+| **Hardware** | Detects the GPU and picks the faster device: NVENC / VideoToolbox for video, GPU or CPU for MediaPipe face tracking (measured on your machine), the right compute type for Whisper |
 | **Look** | 9:16, 1:1, 4:5 or 16:9. Face-tracking crop, or the full picture on a blur, dark blur, fog, zoom, mirror, black or colour background |
 | **Branding** | Logo in a circle, star, heart, hexagon or rounded shape with a coloured border, animated GIF logos, and copyright text (Burmese supported, optional slow drift), all with a **live preview** |
 | **Audio** | edge-tts Burmese voice with effects. The film sound dips under the voice, and the voice starts in a gap in the dialogue |
 | **Output** | Optional burned-in Burmese captions, GPU encoding, and export to any folder (it never overwrites) |
-| **Privacy** | Runs locally. Keys are saved in the macOS Keychain and are never shown again |
+| **Privacy** | Runs locally. Keys are saved in the system keychain (macOS Keychain, or the Linux keyring) and are never shown again |
 | **Without AI** | "Algorithm only" mode builds a highlight recap from loudness, dialogue and scene changes |
 
 ---
@@ -50,29 +53,35 @@ Everything runs on your machine with native GPU acceleration: Metal and VideoToo
 
 | | macOS (Apple Silicon recommended) | Ubuntu |
 |---|---|---|
-| Python tooling | [uv](https://docs.astral.sh/uv/) | uv |
-| Node.js | 20 or newer | 20 or newer |
-| ffmpeg | `brew install ffmpeg` | `sudo apt install ffmpeg` |
+| Python tooling | [uv](https://docs.astral.sh/uv/) (installed for you) | uv (installed for you) |
+| Node.js | 20 or newer (installed for you with nvm) | 20 or newer (installed for you with nvm) |
+| ffmpeg | installed for you with Homebrew | installed for you with apt (asks for your password once) |
 | Captions and copyright text | `brew install ffmpeg-full` (it has libass) | an ffmpeg build with libass |
-| Local transcription | `brew install whisper-cpp` | faster-whisper (`uv sync --extra nvidia`) |
+| Local transcription | `brew install whisper-cpp` | faster-whisper (installed for you on NVIDIA computers) |
+| Local AI for scene pictures (optional) | [Ollama](https://ollama.com) | [Ollama](https://ollama.com): `curl -fsSL https://ollama.com/install.sh \| sh` |
 | Burmese font | Noto Sans Myanmar or Padauk | `fonts-noto-core` or Padauk |
 
-`./recap.sh` checks for each of these and tells you what's missing. It never installs system packages or drivers for you.
+`./recap.sh` (and the build scripts) install uv, Node 20 and ffmpeg when they are missing, so a fresh computer needs only one command. They never install GPU drivers; the System page tells you which driver to install.
 
 ---
 
 ## Quick start
 
+Download the [latest release](https://github.com/kamkyi/movie-recapper/releases) (or `git clone` the repo), then:
+
 ```bash
-cd /Volumes/portable/movie-recapper
-./recap.sh
+cd movie-recapper
+bash recap.sh          # first time from a zip: use "bash", or run  chmod +x *.sh  once
 ```
 
-The launcher:
-1. checks your OS, GPU and tools;
+That one command does everything on a fresh computer. The launcher:
+1. checks your OS, GPU and tools, and installs uv, Node 20 and ffmpeg if they are missing;
 2. installs the Python packages;
 3. builds the dashboard if needed;
-4. starts the server, prints the address and opens **http://127.0.0.1:8765**.
+4. if [Ollama](https://ollama.com) is installed: starts it and downloads the vision model for *Look at scenes* (once);
+5. starts the server, prints the address and opens **http://127.0.0.1:8765**.
+
+The transcription and face models download by themselves the first time they are needed. To download everything up front, run `./build.sh` first.
 
 When the server is ready, the Terminal shows the address and port:
 
@@ -91,8 +100,8 @@ Press `Ctrl+C` to stop it. If the app is already running, `./recap.sh` shows the
 | `./recap.sh` | Start and open the browser |
 | `./recap.sh --no-open` | Start without opening the browser |
 | `./recap.sh --check` | Print hardware, encoders and models found, then exit |
-| `./build-no-cache.sh` | Clean rebuild of all installed packages (see below) |
-| `./build-no-cache.sh --models` | Clean rebuild, and download any missing model files |
+| `./build.sh` | Install or update everything and download missing models, keeping what works (see below) |
+| `./build-no-cache.sh` | Clean rebuild from scratch, for when something is broken (see below) |
 | `GEMINI_API_KEY= ./recap.sh` | Start with a key from your shell switched off (useful for testing without spending credit) |
 
 **First run checklist**
@@ -102,7 +111,7 @@ Press `Ctrl+C` to stop it. If the app is already running, `./recap.sh` shows the
 
 ---
 
-## Clean rebuild and moving between Mac and Ubuntu
+## Build, clean rebuild and moving between Mac and Ubuntu
 
 The project folder can live on an external drive that you move between a Mac and an Ubuntu computer.
 
@@ -114,28 +123,40 @@ The project folder can live on an external drive that you move between a Mac and
 | Python packages | each computer's own disk: `~/.cache/movie-recapper/venv-<system>-<cpu>` | ❌ no: each computer has its own |
 | Node packages | `frontend/node_modules/` | ❌ no: reinstalled automatically when the system changes |
 | Built dashboard | `frontend/dist/` | ✅ yes: plain HTML and JavaScript |
+| Transcription model (faster-whisper) | `~/.cache/huggingface` | ❌ no: per computer |
+| Ollama vision model | `~/.ollama` | ❌ no: per computer |
 
-Installed packages contain programs built for one system, so a Mac's packages don't run on Ubuntu and the other way round. That's why the Python packages stay on each computer, not on the drive. `./recap.sh` handles this by itself, so switching computers needs no extra step.
+Installed packages contain programs built for one system, so a Mac's packages don't run on Ubuntu and the other way round. `./recap.sh` handles this by itself, so switching computers needs no extra step.
 
-**`./build-no-cache.sh`: start fresh**
+**Two build commands, three stages**
 
-Like `docker compose build --no-cache`, it throws away the installed packages and builds them again for the computer you're on. Use it the first time on a new computer, or whenever something is broken (for example `ImportError` or `ModuleNotFoundError` when the server starts).
+Like `docker compose build` and `docker compose build --no-cache`. Both take the same stage flags; with no flag they run all three stages.
+
+| Stage | `./build.sh` (keeps what works, fast) | `./build-no-cache.sh` (from scratch) |
+|---|---|---|
+| `--backend` | Installs missing Python packages (and ffmpeg) | Deletes this computer's Python environment, `__pycache__/`, `._*` files, and installs every package again |
+| `--frontend` | Installs Node packages if needed, rebuilds the dashboard | Deletes `node_modules/` and `dist/`, installs and builds again |
+| `--models` | Downloads the models this computer uses that are **missing**; never downloads twice | Deletes those models and **downloads them again** (for a broken or half-downloaded model) |
 
 ```bash
-./build-no-cache.sh            # clean rebuild
-./build-no-cache.sh --models   # clean rebuild, and download any missing model files
-./recap.sh                     # then start the app
+./build.sh                          # first install, or after pulling new code
+./build.sh --frontend               # only rebuild the dashboard
+./build-no-cache.sh                 # something is broken: rebuild everything from scratch
+./build-no-cache.sh --backend       # e.g. ImportError / ModuleNotFoundError when the server starts
+./build-no-cache.sh --models        # a model is broken: download it again
+./recap.sh                          # then start the app
 ```
 
-| It deletes and rebuilds | It never touches |
-|---|---|
-| this computer's Python packages | your code |
-| `frontend/node_modules/`, `frontend/dist/` | `.env` (settings and keys) |
-| `__pycache__/` folders | `data/` (projects and videos) |
-| `._*` files macOS leaves on exFAT drives | `models/` |
-| an old `.venv/` inside the project folder | |
+Models each stage knows about (only the ones this computer uses):
 
-On Ubuntu with an NVIDIA GPU it also installs the `nvidia` extra.
+| Model | Used for | When |
+|---|---|---|
+| MediaPipe face detector (1 MB) | face-tracking crop | always |
+| faster-whisper medium (1.5 GB) | transcription | Linux with the NVIDIA extra |
+| whisper.cpp large-v3-turbo + Silero VAD (1.6 GB) | transcription | when `whisper-cli` is installed (macOS) |
+| Ollama vision model, `RECAP_VISION_MODEL` (moondream, 1.7 GB) | *Look at scenes* | when Ollama is installed |
+
+Neither script touches your code, `.env` (settings and keys) or `data/` (projects and videos). On Ubuntu with an NVIDIA GPU they also install the `nvidia` extra.
 
 **exFAT drives.** Drives shared between macOS and Linux are usually exFAT. The scripts set `UV_LINK_MODE=copy` so uv copies files instead of linking them, which fails on exFAT. To keep the Python packages somewhere else, set `RECAP_VENV=/path/to/venv` before running either script.
 
@@ -165,14 +186,16 @@ On **Projects**, use the first card, **+ New project**:
 ### 4. Click 🔍 Scan & analyze
 This processes the **whole film** automatically, one step after another:
 
-> Extract audio → Transcribe → Detect scenes → Look at scenes *(only if switched on)* → Story check → Plan clips → Write narration
+> Extract audio → Transcribe → Detect scenes → Look at scenes *(Auto: only where the subtitles have holes)* → Story check → Plan clips → Write narration
+
+Each AI step shows which AI and model it uses, for example *Look at scenes (AI vision) / Ollama · moondream* or *Write narration / Gemini · gemini-3.5-flash-lite*.
 
 Watch it in the **Progress** tab. You don't need to click anything between steps. When it shows **Done ✓**, it stops and waits for you.
 
 ### 5. Review and edit the story
 Open the **Story** tab:
 - Read the narration written for each clip, change any line, and click **Save**.
-- If the transcript quality is low, help the AI: add the movie title, tick *use what the AI knows about this film*, write a plot summary, or switch on *Look at scenes*. Then run **Scan & analyze** again with **redo** ticked (*Progress → Advanced*) so the story is rewritten with this help.
+- If the transcript quality is low, help the AI: add the movie title, tick *use what the AI knows about this film*, write a plot summary, or set *Look at scenes* to *Always*. Then run **Scan & analyze** again with **redo** ticked (*Progress → Advanced*) so the story is rewritten with this help.
 - Wrong subtitle lines can be fixed in the **Subtitles** tab. Like the hints above, they are used the next time **Scan & analyze** runs.
 
 ### 6. Choose the look (optional, once per project)
@@ -186,7 +209,7 @@ This runs automatically:
 When it shows **Done ✓**, watch the result in **Results**.
 
 ### 8. Click ⬇ Export
-The button at the top right turns green when the recap is ready. Click it, pick a folder in the Mac window, and the MP4 is copied there.
+The button at the top right turns green when the recap is ready. Click it, pick a folder in the folder window (Finder on a Mac, the GNOME/KDE folder chooser on Ubuntu), and the MP4 is copied there. It starts in your last export folder (first time: `~/Movies` on a Mac, `~/Videos` on Ubuntu) and never overwrites a file.
 
 ### Changing something later
 Edit a line, change the voice, or change the look, click **Save**, then click **Recap now** again. Only what changed is remade:
@@ -201,7 +224,7 @@ Edit a line, change the voice, or change the look, click **Save**, then click **
 > **Remember:** changes you don't save are not used. The Look tab warns *Unsaved changes*; on the Story tab, **Save** is enabled only while you have unsaved edits.
 
 ### What runs by itself, and when it stops
-- **Skipped automatically** (shown with "–", and the job carries on): steps that need AI when no key is set, *Look at scenes* when it is switched off, and steps whose results already exist.
+- **Skipped automatically** (shown with "–" and the reason, and the job carries on): steps that need AI when no key is set, *Look at scenes* when the subtitles already tell the whole story (for example *Not needed: the story reads fine from the subtitles (score 9/10, no gaps)*) or when it is off, and steps whose results already exist.
 - **Stops on its own:**
   - a step fails: the error is shown, and **Continue from here** resumes once you have fixed the cause;
   - the story check finds big holes: add a plot summary, the movie title, or tick *continue anyway* in the Story tab, then click **Continue from here**.
@@ -316,17 +339,24 @@ A project with a hand-made clip list (the demo) is re-planned only when *redo* i
 
 ## AI providers and API keys
 
-You can set keys for one or more providers. The app picks a provider automatically.
+You can set keys for one or more providers. **Settings** has a category for each kind of job, and each category picks its own AI:
+
+| Category | What the AI does | Auto order |
+|---|---|---|
+| **Story** | story check, clip plan, narration writing, stranger read | Gemini, then Claude (OpenAI, then local only if neither has a key) |
+| **Scenes** | describes one picture per scene where the subtitles have holes | local Ollama vision model, then Gemini, Claude, OpenAI |
+
+Each category can also be pinned to one provider ("Only Gemini", "Only Ollama"…). Scene **cuts** are always found locally with PySceneDetect.
 
 | Provider | Default model | Can see images |
 |---|---|:-:|
 | Claude (Anthropic) | `claude-opus-5-5` | ✓ |
 | OpenAI | `gpt-4.1` | ✓ |
 | Gemini (Google) | `gemini-3.5-flash-lite` | ✓ |
-| Ollama (local) | `llama3.2:3b` | only vision models (llava, gemma3, qwen-vl…) |
+| Ollama (local) | `llama3.2:3b` (text), `moondream` (scenes) | only vision models (moondream, llava, gemma3, qwen2.5vl…) |
 
-- **Auto** (default): uses the first configured provider in `LLM_PRIORITY` order. If a call fails (bad key, no credit, network error), it tries the next one.
-- **Pinned**: choose a single provider on the Settings page. It is used alone, with no fallback.
+- **Auto** (default): uses the first configured provider in the category's order. If a call fails (bad key, no credit, network error, or a reply that isn't valid JSON twice), it tries the next one. Busy errors (HTTP 429/500/503) are retried first.
+- **Pinned**: choose a single provider for a category. It is used alone, with no fallback.
 - **Algorithm only**: with no provider configured, the app still produces a highlight recap, without narration.
 
 **Choosing a model:** each provider on the Settings page has a model menu, filled from the provider's own list of models.
@@ -336,7 +366,9 @@ You can set keys for one or more providers. The app picks a provider automatical
 | **Auto** (default) | Uses the model from `.env` (`GEMINI_MODEL` and so on). If the provider says that model is gone (HTTP 404, for example when Google retires a Gemini model), the app picks the newest stable model from the provider's list, remembers it and retries. This works for Gemini and Claude. For OpenAI and Ollama, pick a model by hand. |
 | A model name | Always uses that model, with no switching. |
 
-**Adding a key:** open **Settings**, paste the key, and click **Save**. The app sends one tiny test request to confirm the key works. Keys in `.env` also work. A key saved in Settings takes precedence.
+**Local AI with Ollama:** install [Ollama](https://ollama.com). `./recap.sh` then starts it with the app, downloads `RECAP_VISION_MODEL` (default `moondream`) once, and stops it again when you quit. If a system Ollama service is already running without the model, the app runs its own on a spare port with your models instead of downloading them again. Small local models get one picture per request and a short prompt, because they break on long instructions and JSON. On an old GPU (e.g. GTX 950M) expect about 10 s per picture; the cloud is much faster.
+
+**Adding a key:** open **Settings → AI keys & models**, paste the key, and click **Save**. The app sends one tiny test request to confirm the key works. Keys in `.env` also work. A key saved in Settings takes precedence.
 
 ---
 
@@ -369,8 +401,10 @@ Never commit `.env`. It is listed in `.gitignore`, together with `data/` and the
 | `RECAP_PORT` | `8765` | Dashboard port |
 | `RECAP_DATA_DIR` | `./data` | Projects and the SQLite database |
 | `RECAP_MODELS_DIR` | `./models` | Model files |
+| `RECAP_OLLAMA` | `auto` | `off`: `recap.sh` never starts Ollama |
+| `RECAP_VISION_MODEL` | `moondream` | Local vision model for *Look at scenes* (e.g. `qwen2.5vl:3b`) |
 
-Per-project settings (look, voice, quality, story options) are set in the dashboard and stored with each project.
+**Settings page:** app-wide choices (which AI per category, face tracking on GPU or CPU, transcription engine) and the **defaults for every project** (story length, voice, sound mix, video quality…). Each project starts from these defaults and can change any value for itself in its own Settings tab ("this project only"); **Defaults** there goes back to the app-wide values. The Look tab (shape, crop, background, logo, text) stays per project.
 
 ---
 
@@ -408,14 +442,18 @@ The original script-style commands (`vertical`, `mirror`, `all`) still work on t
 ## Project structure
 
 ```
-recap.sh                     One-command launcher
+recap.sh                     One-command launcher (also starts / stops Ollama)
+build.sh                     Build or update: --backend --frontend --models (keeps what works)
+build-no-cache.sh            Clean rebuild, same stages (deletes and rebuilds / re-downloads)
+scripts/recap-env.sh         Shared setup: per-computer venv, installs uv / Node 20 / ffmpeg if missing
+scripts/build-lib.sh         The build stages used by both build scripts
 pyproject.toml, uv.lock      Python package "recapper" (extras: mlx, nvidia)
 backend/recapper/
   main.py                    FastAPI app; local-only guard; serves the built UI
   cli.py                     `recapper` command
   core/                      config (.env), SQLite tables, paths, secrets (Keychain / encrypted file)
   api/                       system, settings & keys, projects & jobs, story, look & export, WebSocket
-  services/                  ffmpeg, hardware detection, model inventory, projects, export
+  services/                  ffmpeg, hardware detection, face device (GPU/CPU), models, projects, export
   jobs/                      in-process job runner (pause / stop / cancel) and event bus
   pipeline/
     base.py                  Step interface and child-process control
@@ -424,7 +462,7 @@ backend/recapper/
     brand.py                 logo and copyright-text overlay
     captions.py, options.py  Burmese captions, per-project defaults
     transcribe/              whisper.cpp, mlx, faster-whisper, OpenAI, SRT tools
-  llm/                       Claude, OpenAI, Gemini, Ollama adapters and the auto-pick registry
+  llm/                       Claude, OpenAI, Gemini, Ollama adapters, auto-pick registry, AI per task (tasks.py)
 frontend/                    React 19, TypeScript, Vite, Tailwind CSS
 tests/                       pytest suite
 models/                      whisper/, vad/, face/          (not in git)
@@ -442,18 +480,20 @@ Each project folder `data/projects/<slug>/` contains:
 
 ## Models
 
-The app uses model files that are already on disk and **never downloads models by itself**.
+`./build.sh --models` downloads the models this computer uses (only the missing ones); `./build-no-cache.sh --models` downloads them again. The face model and the faster-whisper model also download by themselves on first use.
 
 | Model | Location | Size | Needed for |
 |---|---|---|---|
 | whisper.cpp large-v3-turbo | `models/whisper/ggml-large-v3-turbo.bin` | ~1.6 GB | Local transcription |
 | Silero VAD | `models/vad/ggml-silero-v5.1.2.bin` | ~1 MB | Skipping silence during transcription |
 | MediaPipe face detector | `models/face/blaze_face_full_range.tflite` | ~1 MB | Face-focused crop (Look preview, reframe) |
-| mlx-whisper / faster-whisper small | `~/.cache/huggingface` (used when those extras are installed) | | Optional engines |
+| faster-whisper medium | `~/.cache/huggingface` | ~1.5 GB | Transcription on Linux (NVIDIA extra) |
+| Ollama vision model (`moondream`) | `~/.ollama` | ~1.7 GB | *Look at scenes* on this computer (optional) |
+| mlx-whisper | `~/.cache/huggingface` (used when the mlx extra is installed) | | Optional engine |
 
 The files in `models/` live on the drive, and the same files work on both Mac and Ubuntu, so you download them only once.
 
-To download the missing ones in one go, run `./build-no-cache.sh --models`. Or by hand:
+To download the missing ones in one go, run `./build.sh --models`. Or by hand:
 
 ```bash
 mkdir -p models/whisper models/vad models/face
@@ -487,16 +527,35 @@ The tests use a temporary data folder and an in-memory key store, so they never 
 | `address already in use` on port 8765 | `./recap.sh` now moves to the next free port by itself. To free 8765: `lsof -ti tcp:8765 \| xargs kill` |
 | LLM test: `HTTP 404 ... model ... is no longer available` | The provider retired that model. Set the model menu in Settings to **Auto** (it switches by itself) or pick a newer model |
 | Story tab has no narrative | The story steps haven't run, or failed because the LLM failed. Fix the LLM (Settings → **Test**), then click **Scan & analyze** again. Finished steps such as the transcript are reused |
-| `FileNotFoundError: Face model not found in .../models/face` | The face model is missing: run `./build-no-cache.sh --models`, or use the face `curl` line in [Models](#models). No restart needed |
-| `ImportError` / `ModuleNotFoundError` when the server starts | Installed packages are broken or from another system: run `./build-no-cache.sh` |
+| `FileNotFoundError: Face model not found in .../models/face` | The app now downloads it on first use. Offline? Run `./build.sh --models` when you are online |
+| A model seems broken or half-downloaded | `./build-no-cache.sh --models` deletes and downloads the models again |
+| `ImportError` / `ModuleNotFoundError` when the server starts | Installed packages are broken or from another system: run `./build-no-cache.sh --backend` |
 | Moved the drive to the other computer and the dashboard won't build | Run `./build-no-cache.sh` |
+| `Permission denied` running a `.sh` file (downloaded zip) | Run it with `bash recap.sh`, or `chmod +x *.sh` once |
+| Look tab: `Unsupported channel layout "38 channels"` / `Number of bands exceeds limit` | Fixed in 1.0.1: the film's AC-3 audio is labelled AAC; the app now decodes it correctly |
+| `Requested int8 compute type, but the target device or backend do not support efficient int8 computation` | Fixed in 1.0.1: GPUs older than GTX 10xx (e.g. GTX 950M) transcribe on the CPU in int8 instead |
+| `write_narration: The LLM did not return valid JSON` | Fixed in 1.0.1: Gemini uses structured output; a provider that keeps sending bad JSON hands the job to the next one |
+| Settings → Scenes: *Ollama is not running* | Start the app with `./recap.sh` (it starts Ollama), or pick Auto / Gemini |
+| *Look at scenes* is slow or vague with moondream | Small local models on old GPUs are slow (~10 s per picture). Pin Scenes to Gemini, or try `RECAP_VISION_MODEL=qwen2.5vl:3b` on a faster GPU |
 | "Copyright text needs an ffmpeg with libass" | `brew install ffmpeg-full`. It is used only for steps that draw text |
 | Burmese text shows boxes | Install Noto Sans Myanmar or Padauk |
 | "whisper-cli not found" | `brew install whisper-cpp`, or choose another engine in Settings |
 | Brain shows *Algorithm only* | No key is set, or Ollama isn't running. Add a key in Settings and click **Test** |
-| Export shows a path box instead of a folder window | The native picker is macOS-only. Type a folder path instead |
+| Export shows a path box instead of a folder window | No folder window available (Ubuntu needs `zenity` or `kdialog`, and the app must be started from your desktop session). Type a folder path; a new folder inside an existing one is created |
 | Black strip or website text at the top of the picture | It's in the source video. In **Look**, choose *Keep only a band* and move the band past it |
-| Old GPU (e.g. GTX 950, 2 GB) | large-v3 doesn't fit: use medium int8 or a cloud engine. Driver branch 580 is the last for GTX 900 cards, and the System page warns about 590+ |
+| Old GPU (e.g. GTX 950/950M) | The app picks for you: NVENC for video, CPU int8 for transcription (faster-whisper's GPU code needs a GTX 10xx or newer), and whichever of CPU/GPU measured faster for face tracking. Driver branch 580 is the last for GTX 900 cards, and the System page warns about 590+ |
+
+---
+
+## What's new
+
+**1.0.1**
+- Two build commands with stages: `./build.sh` and `./build-no-cache.sh`, each with `--backend`, `--frontend`, `--models`. A fresh computer needs only `./recap.sh` (uv, Node 20 and ffmpeg are installed for you)
+- Ollama starts and stops with `./recap.sh` and downloads the vision model once; local models describe scenes one picture at a time
+- Each AI step shows the AI and model it uses
+- Fixes: Gemini JSON errors in *Write narration* (structured output, retries on busy errors), int8 error on older NVIDIA GPUs, AC-3 audio mislabelled as AAC, export folder window on Ubuntu, face model missing on a new computer
+
+**1.0.0**: first stable release for macOS and Ubuntu.
 
 ---
 

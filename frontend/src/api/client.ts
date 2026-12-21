@@ -263,6 +263,7 @@ export const api = {
   srt: (slug: string) => request<{ file: string | null; cues: Cue[] }>(`/api/projects/${slug}/srt`),
   saveSrt: (slug: string, cues: Cue[]) => request<{ saved: number }>(`/api/projects/${slug}/srt`, json("PUT", cues)),
   system: () => request<SystemInfo>("/api/system"),
+  stepEngines: () => request<Record<string, string>>("/api/step-engines"),
   pipelines: () => request<{ full: Steps; preview: Steps; analyze: Steps; recap: Steps }>("/api/pipelines"),
   config: (slug: string) => request<{ defaults: Config; config: Config; effective: Config }>(`/api/projects/${slug}/config`),
   saveConfig: (slug: string, body: Record<string, string | number | boolean | null>) =>

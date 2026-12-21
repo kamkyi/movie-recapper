@@ -5,9 +5,15 @@
 #   ./recap.sh --no-open    same, without opening the browser
 #   ./recap.sh --check      only print what this machine has
 #
-# Moved the drive to another computer, or something is broken? Run ./build-no-cache.sh first.
+# Install or update without starting: ./build.sh. Something broken, or moved the drive to another
+# computer? ./build-no-cache.sh (both take --backend / --frontend / --models).
 #
 # GPU use is native (no Docker): Metal/VideoToolbox on a Mac, CUDA/NVENC on Ubuntu.
+#
+# Local AI: if Ollama is installed, it is started with the app (and stopped again on Ctrl+C if this
+# script started it), and the vision model for "Look at scenes" is downloaded once. In .env:
+#   RECAP_OLLAMA=off                 do not start Ollama
+#   RECAP_VISION_MODEL=moondream     the local vision model to fetch (e.g. qwen2.5vl:3b)
 set -euo pipefail
 cd "$(dirname "$0")"
 . scripts/recap-env.sh
@@ -47,6 +53,7 @@ esac
 # ---------------------------------------------------------------- tools
 ensure_uv
 ensure_node
+ensure_ffmpeg
 missing=0
 need() { command -v "$1" >/dev/null || { warn "missing: $1 ($2)"; missing=1; }; }
 need ffmpeg  "brew install ffmpeg  |  sudo apt install ffmpeg"
@@ -73,7 +80,7 @@ if [ ! -f frontend/dist/index.html ] || [ -n "$(find frontend/src frontend/index
 fi
 
 # ---------------------------------------------------------------- start
-PORT="$(grep -E '^RECAP_PORT=' .env 2>/dev/null | cut -d= -f2 | tr -d '[:space:]')"
+PORT="${RECAP_PORT:-$({ grep -E '^RECAP_PORT=' .env 2>/dev/null || true; } | cut -d= -f2 | tr -d '[:space:]')}"   # shell wins over .env
 PORT="${PORT:-8765}"
 case "$PORT" in ''|*[!0-9]*) warn "RECAP_PORT='$PORT' is not a number, using 8765"; PORT=8765 ;; esac
 
@@ -104,6 +111,64 @@ if port_busy "$PORT"; then
   URL="http://127.0.0.1:$PORT"
 fi
 
+# ---------------------------------------------------------------- local AI (Ollama)
+envval() { { grep -E "^$1=" .env 2>/dev/null || true; } | tail -1 | cut -d= -f2- | tr -d '[:space:]"'"'"; }
+OLLAMA_PID=""
+has_model() {  # has_model <host> <model>: is the model in that Ollama?
+  OLLAMA_HOST="$1" ollama list 2>/dev/null | awk 'NR>1{print $1}' | grep -qE "^${2}(:latest)?$"
+}
+own_has_model() {  # is the model in this user's own store (~/.ollama)?
+  local name="${1%%:*}" tag="${1#*:}"; [ "$tag" = "$1" ] && tag=latest
+  [ -f "${OLLAMA_MODELS:-$HOME/.ollama/models}/manifests/registry.ollama.ai/library/$name/$tag" ]
+}
+serve_ollama() {  # serve_ollama <host>: start our own Ollama there, wait until it answers
+  mkdir -p data/logs
+  OLLAMA_HOST="$1" ollama serve >>data/logs/ollama.log 2>&1 &
+  OLLAMA_PID=$!
+  for _ in $(seq 1 40); do curl -fs "http://$1/api/tags" >/dev/null 2>&1 && return 0; sleep 0.5; done
+  warn "Ollama did not start (see data/logs/ollama.log); continuing without it"
+  kill "$OLLAMA_PID" 2>/dev/null; OLLAMA_PID=""; return 1
+}
+start_ollama() {
+  local mode model host p
+  mode="$(envval RECAP_OLLAMA)"; mode="${mode:-auto}"
+  [ "$mode" = off ] && { say "Ollama: off (RECAP_OLLAMA=off)"; return 0; }
+  command -v ollama >/dev/null || { say "Ollama not installed: scene pictures go to the cloud AI (optional: https://ollama.com)"; return 0; }
+  host="$(envval OLLAMA_HOST)"; host="${host:-http://127.0.0.1:11434}"; host="${host#http://}"; host="${host%/}"
+  model="$(envval RECAP_VISION_MODEL)"; model="${model:-moondream}"
+
+  if curl -fs "http://$host/api/tags" >/dev/null 2>&1; then
+    if has_model "$host" "$model"; then
+      say "Ollama: using the one already running at $host (vision model $model ready)"; return 0
+    fi
+    if own_has_model "$model"; then
+      # Another Ollama (e.g. the system service, with its own empty model store) holds the port, but this
+      # user already downloaded the model: run our own on a free port instead of downloading it again.
+      for p in $(seq 11435 11460); do port_busy "$p" || break; done
+      say "Ollama at $host has no $model; starting our own on port $p with your models (stops when you quit)"
+      serve_ollama "127.0.0.1:$p" || return 0
+      export OLLAMA_HOST="http://127.0.0.1:$p"     # the app talks to this one (overrides .env)
+      return 0
+    fi
+    say "Ollama: using the one already running at $host"
+  else
+    say "Ollama: starting the local AI server (stops when you quit)"
+    serve_ollama "$host" || return 0
+  fi
+  if has_model "$host" "$model"; then
+    say "Ollama: vision model $model ready"
+  else
+    say "Ollama: downloading vision model $model (once; if stopped, it resumes next time)"
+    OLLAMA_HOST="$host" ollama pull "$model" || warn "could not download $model; scene pictures go to the cloud AI"
+  fi
+}
+stop_ollama() {
+  [ -n "$OLLAMA_PID" ] || return 0
+  kill "$OLLAMA_PID" 2>/dev/null && say "Ollama: stopped"
+  wait "$OLLAMA_PID" 2>/dev/null || true
+}
+start_ollama
+
 say "Starting on port $PORT ..."
 # Once the server answers, print the URL below the startup logs (and open the browser).
 ( for _ in $(seq 1 120); do
@@ -115,4 +180,9 @@ say "Starting on port $PORT ..."
     sleep 0.5
   done
   warn "server did not answer at $URL within 60 s; check the log above" ) &
-exec uv run recapper serve --port "$PORT"
+if [ -n "$OLLAMA_PID" ]; then
+  trap stop_ollama EXIT          # we started Ollama: stop it with the app
+  uv run recapper serve --port "$PORT"
+else
+  exec uv run recapper serve --port "$PORT"
+fi

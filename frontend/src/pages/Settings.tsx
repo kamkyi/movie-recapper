@@ -176,7 +176,7 @@ function AiPicker({ task, llm, onChange, autoLabel }: {
         {active ? (
           <b className="text-emerald-300">{active.title} · {task.active_model}</b>
         ) : (
-          <b className="text-amber-300">nothing available: add a key in “AI keys & models”{task.task === "scenes" ? " or run a vision model in Ollama" : ""}</b>
+          <b className="text-amber-300">{unavailable(task)}</b>
         )}
         {task.chain.length > 1 && <span className="text-xs text-zinc-500"> · if it fails: {task.chain.slice(1).join(" → ")}</span>}
       </div>
@@ -186,6 +186,17 @@ function AiPicker({ task, llm, onChange, autoLabel }: {
       {error && <div className="text-xs text-red-400">{error}</div>}
     </div>
   );
+}
+
+/** Why nothing can do this job right now, in plain words. */
+function unavailable(task: AiTask): string {
+  const ollama = task.options.find((o) => o.name === "ollama");
+  if (task.choice === "ollama") {
+    if (!ollama?.configured) return "Ollama is not running: start the app with ./recap.sh (it starts Ollama), or pick Auto";
+    if (task.task === "scenes" && !ollama.usable) return "Ollama has no vision model: run  ollama pull moondream  (or qwen2.5vl:3b)";
+  }
+  if (task.choice !== "auto") return `${task.options.find((o) => o.name === task.choice)?.title ?? task.choice} has no key: add one in “AI keys & models”, or pick Auto`;
+  return `nothing available: add a key in “AI keys & models”${task.task === "scenes" ? " or run a vision model in Ollama" : ""}`;
 }
 
 /** The local vision model Ollama uses for scenes. */

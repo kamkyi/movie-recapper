@@ -57,7 +57,7 @@ class OllamaProvider:
                  images: list[bytes] | None = None) -> str:
         body: dict = {
             "model": self.model(),
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user,
+            "messages": [*([{"role": "system", "content": system}] if system else []), {"role": "user", "content": user,
                           **({"images": [base64.b64encode(b).decode() for b in images]} if images else {})}],
             "stream": False,
             "options": {"num_predict": max_tokens},

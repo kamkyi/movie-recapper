@@ -33,7 +33,7 @@ def mirror_fill(w: int, h: int, keep_top: int, keep_bottom: int, src: str = "[0:
     """Keep rows keep_top..keep_bottom of a w x h picture, fill above and below with a flipped,
     blurred, darkened mirror (generalised mirror_bg_all.sh). Ends with [v]."""
     band = keep_bottom - keep_top
-    pad_top = (h - band) // 2
+    pad_top = (h - band) // 4 * 2      # even: odd strip heights crash ffmpeg 6.1 (Ubuntu 24.04) in vflip+boxblur
     pad_bot = h - band - pad_top
     blur = min(blur, max(0, min(pad_top, pad_bot, band) // 5))   # radius must fit the smallest piece
     bg = f"vflip,boxblur={blur}:1,eq=brightness=-{darken}" if blur > 0 else f"vflip,eq=brightness=-{darken}"
@@ -71,7 +71,7 @@ def fit_filter(src_w: int, src_h: int, out_w: int, out_h: int, o: dict) -> str:
     if fg_h >= out_h:      # the picture is taller than the frame: centre-crop instead
         chain.append(f"{src}scale=-2:{out_h},crop={out_w}:{out_h},setsar=1,format=yuv420p[v]")
         return ";".join(chain)
-    y = (out_h - fg_h) // 2
+    y = (out_h - fg_h) // 4 * 2       # even row, so every strip above / below the picture is even
     chain.append(background(src, out_w, out_h, fg_h, y, o))
     return ";".join(chain)
 

@@ -32,6 +32,7 @@ export default function Project() {
   const tab = params.get("tab") ?? "run";
   const [p, setP] = useState<P | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [using, setUsing] = useState<Record<string, string>>({});   // step -> "Gemini · model" (from Settings)
   const [pipes, setPipes] = useState<{ full: Step[]; preview: Step[]; analyze: Step[]; recap: Step[] } | null>(null);
   const [engines, setEngines] = useState<EngineInfo[]>([]);
   const [engine, setEngine] = useState("auto");
@@ -48,6 +49,7 @@ export default function Project() {
   const reload = useCallback(() => {
     api.project(slug).then(setP).catch((e) => setError(String(e)));
     api.jobs(slug).then(setJobs);
+    api.stepEngines().then(setUsing).catch(() => {});
   }, [slug]);
 
   useEffect(() => {
@@ -231,7 +233,7 @@ export default function Project() {
           <section className="card space-y-4">
             {latest ? (
               <>
-                <JobTimeline job={latest} note={note} onPause={act("pause")} onResume={act("resume")} onStop={act("stop")}
+                <JobTimeline job={latest} note={note} using={using} onPause={act("pause")} onResume={act("resume")} onStop={act("stop")}
                   onCancel={() => api.cancelJob(slug, latest.id)} onContinue={act("continue")} />
                 {latest.status === "done" && lastKind === "analyze" && (
                   <div className="flex items-center gap-3 rounded border border-indigo-800 bg-indigo-950/30 p-3 text-sm">
@@ -279,7 +281,7 @@ export default function Project() {
                   Redo makes every step again (also for the two big buttons). Planning again moves the current clips, narration and recap to archive/.
                 </div>
               )}
-              <StepList steps={pipes.full} jobs={jobs} doneHints={hints} busy={!!running} onRun={(name) => start([name])} />
+              <StepList steps={pipes.full} jobs={jobs} using={using} doneHints={hints} busy={!!running} onRun={(name) => start([name])} />
             </details>
           </section>
 

@@ -35,6 +35,7 @@ function elapsed(s: StepRun, now: number): string {
 
 export default function JobTimeline({
   job,
+  using = {},
   onPause,
   onResume,
   onStop,
@@ -43,6 +44,7 @@ export default function JobTimeline({
   note,
 }: {
   job: Job;
+  using?: Record<string, string>;
   onPause: () => void;
   onResume: () => void;
   onStop: () => void;
@@ -94,7 +96,10 @@ export default function JobTimeline({
           <li key={s.id} className={`rounded border px-3 py-2 ${s.status === "running" ? "border-indigo-800 bg-indigo-950/30" : "border-zinc-800"}`}>
             <div className="flex items-center gap-3 text-sm">
               <span className={`w-4 text-center ${COLOR[s.status]} ${s.status === "running" && !paused ? "animate-pulse" : ""}`}>{ICON[s.status]}</span>
-              <span className="font-medium">{s.title}</span>
+              <span className="font-medium">
+                {s.title}
+                {using[s.name] && <span className="font-normal text-indigo-300/80"> / {using[s.name]}</span>}
+              </span>
               <span className="ml-auto text-xs text-zinc-500">{elapsed(s, now)}</span>
             </div>
             {s.status === "running" || s.status === "queued" ? (
