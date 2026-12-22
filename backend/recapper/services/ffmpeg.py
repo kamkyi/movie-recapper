@@ -292,6 +292,16 @@ def video_codec_args(encoder: str, quality: int = 75, preview: bool = False) -> 
     return ["-c:v", "libx264", "-preset", "ultrafast" if preview else "medium", "-crf", str(crf)]
 
 
+def capped(codec: list[str], w: int, h: int, mbps_1080: float = 12.0) -> list[str]:
+    """The same codec settings with a bitrate limit (given for 1080p). Film grain is noise: at constant
+    quality it makes files many times bigger."""
+    rate = max(1500, round(mbps_1080 * 1000 * w * h / (1920 * 1080)))
+    if "h264_videotoolbox" in codec:        # its quality mode knows no limit: use an average bitrate
+        i = codec.index("-q:v")
+        return [*codec[:i], "-b:v", f"{rate}k", *codec[i + 2:]]
+    return [*codec, "-maxrate", f"{rate}k", "-bufsize", f"{rate * 2}k"]
+
+
 def detect_bars(path: Path | str, duration: float | None = None) -> tuple[int, int, int, int] | None:
     """Black letterbox/pillarbox bars: (w, h, x, y) of the real picture, or None if there are none.
     Samples a few seconds spread over the clip with ffmpeg's cropdetect."""

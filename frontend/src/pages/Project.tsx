@@ -23,7 +23,7 @@ const TABS = [
 
 type Step = { name: string; title: string };
 const LIVE = ["queued", "running", "paused"];
-const ANALYZE = new Set(["extract_audio", "transcribe", "scenes", "look_scenes", "story_check", "plan", "write_narration"]);
+const ANALYZE = new Set(["extract_audio", "transcribe", "scenes", "look_scenes", "story_check", "plan", "write_narration", "explain"]);
 
 export default function Project() {
   const { slug = "" } = useParams();
@@ -149,6 +149,8 @@ export default function Project() {
     story_check: p.has_story_check,
     plan: p.has_plan || p.counts.clips > 0,
     write_narration: p.has_narration_text,
+    explain: p.has_extras,
+    broll: p.has_broll,
     narrate: p.counts.narration > 0,
     cut: p.counts.clips > 0,
     reframe: p.counts.final > 0,

@@ -1,0 +1,57 @@
+{
+  "_help": [
+    "Which models build.sh / build-no-cache.sh / recap.sh download. Edit \"pull\", then run ./build.sh --models",
+    "pull: true = download | false = never download | \"auto\" = only if this computer can use it",
+    "./build.sh --models downloads only what is missing. ./build-no-cache.sh --models downloads every enabled model again.",
+    "${NAME:-default} takes the value from .env. To add a model, copy an entry and change it. See README.md, Models."
+  ],
+  "models": {
+    "face-detector": {
+      "pull": true,
+      "for": "Face-tracking crop (1 MB)",
+      "type": "file",
+      "path": "face/blaze_face_full_range.tflite",
+      "url": "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_full_range/float16/latest/blaze_face_full_range.tflite"
+    },
+    "whisper-cpp": {
+      "pull": "auto",
+      "for": "Transcription on a Mac, needs whisper-cli (1.6 GB)",
+      "type": "file",
+      "needs": "whisper-cli",
+      "path": "whisper/ggml-large-v3-turbo.bin",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin"
+    },
+    "whisper-cpp-vad": {
+      "pull": "auto",
+      "for": "Skips silence during whisper.cpp transcription (1 MB)",
+      "type": "file",
+      "needs": "whisper-cli",
+      "path": "vad/ggml-silero-v5.1.2.bin",
+      "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin"
+    },
+    "faster-whisper": {
+      "pull": "auto",
+      "for": "Transcription on Ubuntu with an NVIDIA GPU (1.5 GB)",
+      "type": "faster-whisper",
+      "model": "Systran/faster-whisper-medium"
+    },
+    "mlx-whisper": {
+      "pull": false,
+      "for": "Optional transcription engine on Apple Silicon (1.6 GB, plus a large Python install)",
+      "type": "mlx",
+      "model": "mlx-community/whisper-large-v3-turbo"
+    },
+    "ollama-vision": {
+      "pull": true,
+      "for": "Look at scenes on this computer; true also installs Ollama (1.7 GB)",
+      "type": "ollama",
+      "model": "${RECAP_VISION_MODEL:-moondream}"
+    },
+    "ollama-text": {
+      "pull": false,
+      "for": "Story and narration on this computer instead of a cloud AI, true also installs Ollama (2 GB)",
+      "type": "ollama",
+      "model": "${OLLAMA_MODEL:-llama3.2:3b}"
+    }
+  }
+}

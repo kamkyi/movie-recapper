@@ -9,7 +9,7 @@ from pathlib import Path
 
 from recapper.pipeline.base import Report, Step, StepContext, StepSkipped, register
 from recapper.pipeline.steps._util import item_changed, save_item
-from recapper.pipeline.story import hms, parse_ts
+from recapper.pipeline.story import hms, load_plan, parse_ts
 from recapper.services import ffmpeg
 
 _LINE = re.compile(r"^\s*(\d+:\d{2}:\d{2}(?:\.\d+)?)\|(\d+:\d{2}:\d{2}(?:\.\d+)?)\|([\w.-]+)\s*$")
@@ -35,18 +35,20 @@ class Cut(Step):
         duration = float(ctx.project.meta.get("duration") or 0)
         out_dir = ctx.out("clips")
         tail = float(ctx.option("tail", 0.5))
+        # A review shows only the footage each point needs: the picture continues with B-roll instead.
+        fit = ctx.option("fit_to_narration", (load_plan(ctx.dir) or {}).get("style") != "review")
         for i, c in enumerate(clips):
             out = out_dir / f"{c['name']}.mp4"
             start, end = parse_ts(c["start"]), parse_ts(c["end"])
             voice = ctx.dir / "narration" / f"{i + 1:02d}.mp3"
             # Re-cut when the clip's times change or its voice was remade (it may be longer now).
-            sig = {"start": start, "end": end, "tail": tail,
+            sig = {"start": start, "end": end, "tail": tail, **({} if fit else {"fit": False}),
                    "voice": round(ffmpeg.duration(voice), 2) if voice.is_file() else None}
             voice_newer = voice.is_file() and out.is_file() and voice.stat().st_mtime > out.stat().st_mtime
             if (out.is_file() and not ctx.option("force", False) and not voice_newer
                     and not item_changed(out_dir, out.name, sig)):
                 continue
-            if voice.is_file() and ctx.option("fit_to_narration", True):
+            if voice.is_file() and fit:
                 need = ffmpeg.duration(voice) + tail + 0.4   # 0.4 s: room for the voice to start in a gap
                 if end - start < need:
                     end = min(start + need, duration or start + need)

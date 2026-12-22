@@ -180,6 +180,18 @@ def write(project: str = ProjectOpt, redo: bool = RedoOpt) -> None:
 
 
 @app.command()
+def explain(project: str = ProjectOpt, redo: bool = RedoOpt) -> None:
+    """Extra story lines (LLM): who, why, what was skipped, with a picture for each."""
+    _run(project, ["explain"], {"force": redo})
+
+
+@app.command()
+def broll(project: str = ProjectOpt, redo: bool = RedoOpt) -> None:
+    """Pictures for the extra lines: animated cards and stock video."""
+    _run(project, ["broll"], {"force": redo})
+
+
+@app.command()
 def reframe(project: str = ProjectOpt, redo: bool = RedoOpt,
             ratio: Optional[str] = typer.Option(None, help="9:16 | 1:1 | 4:5 | 16:9"),
             fill: Optional[str] = typer.Option(None, help="crop | blur | mirror | black")) -> None:
@@ -202,7 +214,7 @@ def preview(project: str = ProjectOpt, clips: int = 2) -> None:
 
 @app.command("recap-now")
 def recap_now(project: str = ProjectOpt) -> None:
-    """The whole pipeline: extract, transcribe, scenes, story, plan, narration, voice, cut, reframe, render, stranger read."""
+    """The whole pipeline: extract, transcribe, scenes, story, plan, narration, extra lines, voice, cut, reframe, B-roll, render, stranger read."""
     from recapper.pipeline.steps import FULL_PIPELINE
     _run(project, FULL_PIPELINE, {})
 

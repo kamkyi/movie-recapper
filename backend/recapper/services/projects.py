@@ -84,6 +84,8 @@ def to_dict(p: db.Project) -> dict:
         "files": files, "counts": counts, "config": p.config,
         "has_thumb": (root / "thumbs" / "cover.jpg").is_file(),
         "has_narration_text": (root / "narration.txt").is_file(),
+        "has_extras": (root / "extras.json").is_file(),
+        "has_broll": any((root / "broll").glob("*.mp4")),
         "has_plan": (root / "plan.json").is_file(),
         "has_scenes": (root / "scenes.json").is_file(),
         "has_story_check": (root / "story_check.json").is_file(),
@@ -104,7 +106,8 @@ def _inside(path: Path, root: Path) -> bool:
         return False
 
 
-ANALYZE_STEPS = {"extract_audio", "transcribe", "scenes", "look_scenes", "story_check", "plan", "write_narration"}
+ANALYZE_STEPS = {"extract_audio", "transcribe", "scenes", "look_scenes", "story_check", "plan", "write_narration",
+                 "explain"}
 
 
 def active_job(project_id: int) -> dict | None:

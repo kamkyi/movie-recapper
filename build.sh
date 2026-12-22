@@ -4,7 +4,7 @@
 #   ./build.sh                  all stages
 #   ./build.sh --backend        Python packages (and ffmpeg)
 #   ./build.sh --frontend       Node packages if needed, then the dashboard
-#   ./build.sh --models         download the models this computer uses that are MISSING (never re-downloads)
+#   ./build.sh --models         download the models enabled in models.json that are MISSING (never re-downloads)
 #   (flags can be combined, e.g. ./build.sh --backend --frontend)
 #
 # Something broken, or moved the drive to another computer? Use ./build-no-cache.sh (same flags).

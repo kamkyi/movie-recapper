@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import ExtrasEditor from "./ExtrasEditor";
+import ToneEditor from "./ToneEditor";
 import { api, fileUrl, fmtTime, type StoryData, type StrangerRead } from "../api/client";
 
 export function StrangerCard({ s }: { s: StrangerRead }) {
@@ -265,6 +267,15 @@ export default function StoryPanel({ slug, version, onChanged }: { slug: string;
           <button className="btn mt-3" disabled={!dirty} onClick={saveLines}>Save narration</button>
         )}
       </section>
+
+      {lines.length > 0 && (
+        <ExtrasEditor slug={slug} extras={d.extras} clips={lines.length} stock={d.stock} effects={d.effects}
+          onSaved={(extras) => { setD({ ...d, extras }); onChanged(); }} />
+      )}
+
+      {Object.keys(d.voice.tones).length > 0 && (
+        <ToneEditor slug={slug} voice={d.voice} onSaved={(voice) => { setD({ ...d, voice }); onChanged(); }} />
+      )}
 
       {d.stranger_read && <StrangerCard s={d.stranger_read} />}
       {msg && <div className="text-xs text-zinc-400">{msg}</div>}

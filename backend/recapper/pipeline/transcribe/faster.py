@@ -90,18 +90,26 @@ class FasterWhisperEngine:
     name = "faster_whisper"
     title = "faster-whisper (NVIDIA / CPU)"
 
-    def _model(self) -> str:
+    def _cached(self) -> str | None:
         cached = models.hf_cached("Systran/faster-whisper")
         for size in ("large-v3", "medium", "small", "base"):
             for repo in cached:
                 if repo.endswith(size):
                     return size
-        # Nothing cached: medium in int8 is the most that fits a 2 GB card.
-        return "medium"
+        return None
+
+    def _model(self) -> str:
+        """The best model on disk, else the one from models.json (downloaded on first use)."""
+        entry = models.configured("faster-whisper")
+        # Default: medium in int8 is the most that fits a 2 GB card.
+        return self._cached() or (entry.model.removeprefix("Systran/faster-whisper-") if entry else "medium")
 
     def available(self) -> tuple[bool, str]:
         if not models.has_module("faster_whisper"):
             return False, "not installed (uv sync --extra nvidia)"
+        entry = models.configured("faster-whisper")
+        if entry and entry.pull is False and not self._cached():
+            return False, "no model on disk, and faster-whisper is off in models.json"
         return True, f"model {self._model()}"
 
     def transcribe(self, wav: Path, language: str, report: Report, *, cancel=None,

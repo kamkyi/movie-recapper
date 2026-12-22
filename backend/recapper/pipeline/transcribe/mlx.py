@@ -21,7 +21,7 @@ class MlxWhisperEngine:
 
     def available(self) -> tuple[bool, str]:
         if not models.has_module("mlx_whisper"):
-            return False, "not installed (uv sync --extra mlx)"
+            return False, "not installed (set mlx-whisper to true in models.json, then ./build.sh)"
         repo = self._repo()
         return (True, repo) if repo else (False, "no mlx-community/whisper-* model in the HF cache")
 

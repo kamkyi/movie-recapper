@@ -11,7 +11,7 @@
 # GPU use is native (no Docker): Metal/VideoToolbox on a Mac, CUDA/NVENC on Ubuntu.
 #
 # Local AI: if Ollama is installed, it is started with the app (and stopped again on Ctrl+C if this
-# script started it), and the vision model for "Look at scenes" is downloaded once. In .env:
+# script started it), and the Ollama models enabled in models.json are downloaded once. In .env:
 #   RECAP_OLLAMA=off                 do not start Ollama
 #   RECAP_VISION_MODEL=moondream     the local vision model to fetch (e.g. qwen2.5vl:3b)
 set -euo pipefail
@@ -42,7 +42,6 @@ case "$OS" in
     say "$(. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME" || echo Linux) on $ARCH"
     if command -v nvidia-smi >/dev/null && nvidia-smi >/dev/null 2>&1; then
       say "GPU: $(nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader | head -1)"
-      EXTRA=(--extra nvidia)
     else
       warn "No NVIDIA GPU found: transcription will use the CPU"
     fi
@@ -70,6 +69,7 @@ if [ "$CHECK" -eq 1 ]; then
 fi
 
 # ---------------------------------------------------------------- install
+python_extras
 say "Python packages (uv sync ${EXTRA[*]:-}) in $UV_PROJECT_ENVIRONMENT"
 uv sync --quiet ${EXTRA[@]+"${EXTRA[@]}"}
 
@@ -117,6 +117,10 @@ OLLAMA_PID=""
 has_model() {  # has_model <host> <model>: is the model in that Ollama?
   OLLAMA_HOST="$1" ollama list 2>/dev/null | awk 'NR>1{print $1}' | grep -qE "^${2}(:latest)?$"
 }
+has_models() {  # has_models <host> <model>...: are they all there?
+  local host="$1" m; shift
+  for m in "$@"; do has_model "$host" "$m" || return 1; done
+}
 own_has_model() {  # is the model in this user's own store (~/.ollama)?
   local name="${1%%:*}" tag="${1#*:}"; [ "$tag" = "$1" ] && tag=latest
   [ -f "${OLLAMA_MODELS:-$HOME/.ollama/models}/manifests/registry.ollama.ai/library/$name/$tag" ]
@@ -130,22 +134,23 @@ serve_ollama() {  # serve_ollama <host>: start our own Ollama there, wait until 
   kill "$OLLAMA_PID" 2>/dev/null; OLLAMA_PID=""; return 1
 }
 start_ollama() {
-  local mode model host p
+  local mode models m host p
   mode="$(envval RECAP_OLLAMA)"; mode="${mode:-auto}"
   [ "$mode" = off ] && { say "Ollama: off (RECAP_OLLAMA=off)"; return 0; }
   command -v ollama >/dev/null || { say "Ollama not installed: scene pictures go to the cloud AI (optional: https://ollama.com)"; return 0; }
   host="$(envval OLLAMA_HOST)"; host="${host:-http://127.0.0.1:11434}"; host="${host#http://}"; host="${host%/}"
-  model="$(envval RECAP_VISION_MODEL)"; model="${model:-moondream}"
+  models="$(model_file ollama)" || die "could not read models.json (see above)"   # names have no spaces
 
   if curl -fs "http://$host/api/tags" >/dev/null 2>&1; then
-    if has_model "$host" "$model"; then
-      say "Ollama: using the one already running at $host (vision model $model ready)"; return 0
+    if has_models "$host" $models; then
+      say "Ollama: using the one already running at $host"; return 0
     fi
-    if own_has_model "$model"; then
+    p=1; for m in $models; do own_has_model "$m" || p=0; done
+    if [ "$p" -eq 1 ]; then
       # Another Ollama (e.g. the system service, with its own empty model store) holds the port, but this
-      # user already downloaded the model: run our own on a free port instead of downloading it again.
+      # user already downloaded the models: run our own on a free port instead of downloading it again.
       for p in $(seq 11435 11460); do port_busy "$p" || break; done
-      say "Ollama at $host has no $model; starting our own on port $p with your models (stops when you quit)"
+      say "Ollama at $host does not have your models; starting our own on port $p with your models (stops when you quit)"
       serve_ollama "127.0.0.1:$p" || return 0
       export OLLAMA_HOST="http://127.0.0.1:$p"     # the app talks to this one (overrides .env)
       return 0
@@ -155,12 +160,11 @@ start_ollama() {
     say "Ollama: starting the local AI server (stops when you quit)"
     serve_ollama "$host" || return 0
   fi
-  if has_model "$host" "$model"; then
-    say "Ollama: vision model $model ready"
-  else
-    say "Ollama: downloading vision model $model (once; if stopped, it resumes next time)"
-    OLLAMA_HOST="$host" ollama pull "$model" || warn "could not download $model; scene pictures go to the cloud AI"
-  fi
+  for m in $models; do
+    if has_model "$host" "$m"; then say "Ollama: $m ready"; continue; fi
+    say "Ollama: downloading $m (once; if stopped, it resumes next time; turn it off in models.json)"
+    OLLAMA_HOST="$host" ollama pull "$m" || warn "could not download $m; the cloud AI is used instead"
+  done
 }
 stop_ollama() {
   [ -n "$OLLAMA_PID" ] || return 0

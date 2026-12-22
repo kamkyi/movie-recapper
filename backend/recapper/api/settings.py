@@ -24,7 +24,8 @@ class SettingsIn(BaseModel):
     defaults: dict | None = None              # app-wide project defaults; null value = built-in default
 
 
-PROVIDER_KEYS = {"claude": "anthropic_api_key", "openai": "openai_api_key", "gemini": "gemini_api_key"}
+PROVIDER_KEYS = {"claude": "anthropic_api_key", "openai": "openai_api_key", "gemini": "gemini_api_key",
+                 "pexels": "pexels_api_key", "pixabay": "pixabay_api_key"}
 
 
 def keys_view() -> dict:

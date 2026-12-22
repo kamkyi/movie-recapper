@@ -11,6 +11,8 @@ const DOING: Record<string, string> = {
   story_check: "Checking if the subtitles tell the whole story",
   plan: "Choosing the clips that tell the story",
   write_narration: "Writing the Burmese narration",
+  explain: "Adding explaining lines and designing each clip from the story",
+  broll: "Drawing the cards and fetching stock video",
   narrate: "Recording the Burmese voice",
   cut: "Cutting the clips out of the movie",
   reframe: "Cropping, background, logo and copyright text",

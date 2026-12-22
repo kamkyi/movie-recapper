@@ -2,6 +2,7 @@
 and the narration, and says whether the story makes sense."""
 from recapper.core import db
 from recapper.llm.json_call import ask_json, llm_ready
+from recapper.pipeline import extras
 from recapper.pipeline.base import Report, Step, StepContext, StepSkipped, register
 from recapper.pipeline.story import compact_transcript, hms, load_plan, parse_ts, save_json
 from recapper.pipeline.steps.narrate import read_lines
@@ -45,12 +46,17 @@ class StrangerRead(Step):
             {"index": i, "start": parse_ts(c["start"]), "end": parse_ts(c["end"])}
             for i, c in enumerate(ctx.option("clips", []) or [], 1)]
         cues = srt.read(ctx.file("srt")) if ctx.file("srt") else []
-        blocks = []
+        between: dict[int, str] = {}
+        for x in extras.wanted(ctx):
+            seen = " | ".join(t for t in (x["visual"]["title"], *(f"{i['label']}: {i['note']}" for i in x["visual"]["items"])) if t)
+            between[x["after"]] = (between.get(x["after"], "") + f"\n\nExplaining card: {x['text']}"
+                                   + (f"\nOn screen: {seen}" if seen else ""))
+        blocks = [between[0].strip()] if 0 in between else []
         for i, line in enumerate(lines, 1):
             seg = clips[i - 1] if i <= len(clips) else None
             dialogue = compact_transcript(cues, seg["start"], seg["end"]) if seg and cues else ""
             span = f" ({hms(seg['end'] - seg['start'])[3:8]})" if seg else ""
-            blocks.append(f"Clip {i}{span}\nNarration: {line}\nDialogue heard: {dialogue or '(none)'}")
+            blocks.append(f"Clip {i}{span}\nNarration: {line}\nDialogue heard: {dialogue or '(none)'}{between.get(i, '')}")
         report(0.1, f"Reading {len(lines)} clips as a stranger")
         data, who = ask_json(SYSTEM, "\n\n".join(blocks), SCHEMA, effort="medium", max_tokens=16000,
                              required=("makes_sense", "score"))

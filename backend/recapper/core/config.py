@@ -15,12 +15,16 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr | None = None
     openai_api_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
+    # Free stock video for B-roll (see recapper.services.stock).
+    pexels_api_key: SecretStr | None = None
+    pixabay_api_key: SecretStr | None = None
     ollama_host: str = "http://127.0.0.1:11434"
     llm_provider: str = "auto"
     llm_priority: str = "claude,openai,gemini,ollama"
     claude_model: str = "claude-opus-5-5"
     openai_model: str = "gpt-4.1"
     gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_tts_model: str = "gemini-3.8-flash-tts"      # the narrator; the -lite voice does not list Burmese
     ollama_model: str = "llama3.2:3b"
 
     recap_port: int = 8765

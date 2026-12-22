@@ -21,6 +21,14 @@ Each paragraph is read aloud over one clip, so match the requested length closel
 Never invent events that the outline, the clip notes and the clip's dialogue don't support."""
 
 
+REVIEW_SYSTEM = """You write the voice-over of a video film review.
+Write in natural spoken {language}, in Unicode (never Zawgyi), as a critic talking to a friend: honest, specific,
+short sentences, no headings, no emojis, no stage directions. Over each clip, say what you think of exactly what is
+on screen (acting, directing, dialogue, theme, story logic) and why; mention plot only as far as the point needs.
+Each paragraph is read aloud over one clip, so match the requested length closely.
+Never invent events that the outline, the clip notes and the clip's dialogue don't support."""
+
+
 @register
 class WriteNarration(Step):
     name = "write_narration"
@@ -46,11 +54,11 @@ class WriteNarration(Step):
             dialogue = compact_transcript(cues, s["start"], s["end"]) or "(no dialogue)"
             blocks.append(f"Clip {s['index']} ({hms(s['start'])[:8]}-{hms(s['end'])[:8]}, {secs:.0f} s, "
                           f"act: {s.get('act', '')}) -> about {chars} {language} characters.\n"
-                          f"Note: {s.get('beat', '')}\nDialogue in this clip:\n{dialogue}")
+                          f"Note: {s.get('beat', '')}\nPoint: {s.get('why', '')}\nDialogue in this clip:\n{dialogue}")
         outline = plan.get("outline") or {}
         report(0.1, f"Writing {len(segs)} {language} paragraphs")
         data, who = ask_json(
-            SYSTEM.format(language=language),
+            (REVIEW_SYSTEM if plan.get("style") == "review" else SYSTEM).format(language=language),
             f"Story outline:\n{outline}\n\nWrite one narration paragraph for each clip, in order.\n\n"
             + "\n\n".join(blocks),
             SCHEMA, effort="medium", max_tokens=32000, required=("lines",),

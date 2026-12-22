@@ -82,7 +82,8 @@ export default function Settings() {
           {cat === "voice" && (
             <section className="card space-y-1 text-sm">
               <div className="h2">Voice engine</div>
-              <div className="text-zinc-300">edge-tts (Microsoft neural voices, online, free). Burmese voices: Thiha and Nilar.</div>
+              <div className="text-zinc-300">edge-tts: Microsoft voices, online, free. Burmese voices: Thiha and Nilar. Every line has the same tone.</div>
+              <div className="text-zinc-300">Gemini: reads with feeling. The AI picks the narrator and a tone for each line from the story. Your narration text is sent to Google, and it uses your Gemini key.</div>
             </section>
           )}
 
@@ -122,6 +123,15 @@ export default function Settings() {
                       onTest={() => runTest(p.name)} testing={testing} />
                   ),
                 )}
+              </div>
+              <div className="space-y-2">
+                <div className="h2">Free stock video (B-roll)</div>
+                <p className="text-xs text-zinc-500">
+                  One free key is enough: <a className="underline" href="https://www.pexels.com/api/" target="_blank" rel="noreferrer">pexels.com/api</a> or{" "}
+                  <a className="underline" href="https://pixabay.com/api/docs/" target="_blank" rel="noreferrer">pixabay.com/api/docs</a>. Without a key, the app draws cards instead.
+                </p>
+                <KeyRow provider={{ name: "pexels", title: "Pexels" }} info={keys.pexels} onChange={apply} />
+                <KeyRow provider={{ name: "pixabay", title: "Pixabay" }} info={keys.pixabay} onChange={apply} />
               </div>
               <p className="text-xs text-zinc-500">
                 🔒 Saved keys go into this computer's <b>{backend}</b>{backend === "Keychain" ? " (encrypted with your login password, under the name “recapper”)" : ""}, never into a
@@ -342,8 +352,8 @@ function ModelPicker({ provider, onChange }: { provider: ProviderStatus; onChang
 }
 
 function KeyRow({ provider, info, onChange, onTest, testing }: {
-  provider: ProviderStatus; info?: KeyInfo;
-  onChange: (s: SettingsView) => void; onTest: () => void; testing: boolean;
+  provider: ProviderStatus | { name: string; title: string }; info?: KeyInfo;
+  onChange: (s: SettingsView) => void; onTest?: () => void; testing?: boolean;
 }) {
   const { name, title } = provider;
   const [value, setValue] = useState("");
@@ -355,7 +365,7 @@ function KeyRow({ provider, info, onChange, onTest, testing }: {
     try {
       onChange(await api.saveKey(name, value));
       setValue("");
-      onTest();
+      onTest?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -371,7 +381,7 @@ function KeyRow({ provider, info, onChange, onTest, testing }: {
       <div className="flex flex-wrap items-center gap-3">
         <div className="w-56">
           <div>{title}</div>
-          <ModelPicker provider={provider} onChange={onChange} />
+          {"configured" in provider && <ModelPicker provider={provider} onChange={onChange} />}
         </div>
         <span className={`text-xs ${info?.set ? "text-emerald-400" : "text-zinc-500"}`}>
           {info?.set ? `● set (${info.hint}) · ${info.source}` : "no key"}
@@ -387,7 +397,7 @@ function KeyRow({ provider, info, onChange, onTest, testing }: {
             onChange={(e) => setValue(e.target.value)}
           />
           <button className="btn" disabled={busy || value.trim().length < 10}>{busy ? "Saving…" : "Save"}</button>
-          {info?.set && <button type="button" className="btn-ghost" disabled={testing} onClick={onTest}>Test</button>}
+          {info?.set && onTest && <button type="button" className="btn-ghost" disabled={testing} onClick={onTest}>Test</button>}
           {info?.saved && <button type="button" className="btn-ghost text-red-300" onClick={remove}>Remove</button>}
         </form>
       </div>

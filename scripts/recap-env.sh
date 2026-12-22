@@ -14,9 +14,9 @@ export UV_LINK_MODE=copy
 NODE_MARK="frontend/node_modules/.installed-for"
 NODE_SYSTEM="$(uname -s)-$(uname -m)"
 node_modules_ok() { [ -d frontend/node_modules ] && [ "$(cat "$NODE_MARK" 2>/dev/null)" = "$NODE_SYSTEM" ]; }
-install_node_modules() {
+install_node_modules() {  # install_node_modules [npm options]
   rm -rf frontend/node_modules
-  ( cd frontend && npm install --no-fund --no-audit ) && echo "$NODE_SYSTEM" > "$NODE_MARK"
+  ( cd frontend && npm install --no-fund --no-audit "$@" ) && echo "$NODE_SYSTEM" > "$NODE_MARK"
 }
 
 # ---------------------------------------------------------------- tools
@@ -47,6 +47,28 @@ ensure_uv() {
   say "uv not found: installing it (https://astral.sh/uv)"
   curl -LsSf https://astral.sh/uv/install.sh | sh || die "uv install failed: see https://docs.astral.sh/uv/"
   command -v uv >/dev/null || die "uv installed but not on PATH: open a new terminal and run again"
+}
+
+ensure_ollama() {
+  command -v ollama >/dev/null && return
+  if [ "$(uname -s)" = Darwin ]; then
+    sys_install ollama
+  else
+    say "Ollama not found: installing it (https://ollama.com, asks for your password once)"
+    curl -fsSL https://ollama.com/install.sh | sh || die "Ollama install failed: see https://ollama.com/download"
+  fi
+  command -v ollama >/dev/null || die "Ollama installed but not on PATH: open a new terminal and run again"
+}
+
+# models.json: which models to download, and the Python extras they need.
+model_file() {
+  uv run --quiet --no-project --isolated --python 3.12 python backend/recapper/services/model_file.py "$@"
+}
+python_extras() {  # sets EXTRA, the options for uv sync
+  local list x
+  list="$(model_file extras)" || die "could not read models.json (see above)"
+  EXTRA=()
+  for x in $list; do EXTRA+=(--extra "$x"); done
 }
 
 # node 20+: use it if present, otherwise switch to (or install) 20 with nvm.

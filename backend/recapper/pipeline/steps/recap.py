@@ -4,7 +4,8 @@ Clip N (from final/, vertical/ or clips/: whichever has the most, in that order 
 + narration/NN.mp3 -> recap_parts/NN.mp4, then all parts are joined into recap_final.mp4.
 
 - The voice starts in a gap in the dialogue (align_narration), and the part lasts until the
-  voice ends + tail; the last frame is frozen if the clip is shorter.
+  voice ends + tail. If the clip is shorter, broll/fNN.mp4 continues it (stock video or a slow freeze).
+- Extra story lines (extras.json) become their own parts between the clips: broll/xNN.mp4 + narration/xNN.mp3.
 - audio_mode 'duck': the movie plays at duck_volume and dips under the voice (sidechain).
   audio_mode 'fixed': the movie stays at bg_volume (15 %), like the old script.
 - captions: Burmese narration captions burned in (needs an ffmpeg with libass).
@@ -13,15 +14,18 @@ Clip N (from final/, vertical/ or clips/: whichever has the most, in that order 
 """
 import json
 
+from recapper.pipeline import cards, extras, film
 from recapper.pipeline.base import Report, Step, StepContext, StepSkipped, register
 from recapper.pipeline.captions import caption_events, myanmar_font, write_ass
-from recapper.pipeline.steps._util import list_videos, settings_changed, save_settings, up_to_date
+from recapper.pipeline.steps._util import item_changed, list_videos, save_item, save_settings, settings_changed, up_to_date
 from recapper.pipeline.story import parse_ts
 from recapper.pipeline.transcribe import srt
 from recapper.services import ffmpeg
 
 KEYS = ("tail", "bg_volume", "duck_volume", "audio_mode", "align_narration", "captions", "caption_font",
-        "quality", "encoder")
+        "quality", "encoder", "film_look", "film_look_on", "effects")
+FPS = 25
+MIN_FILL = 0.6      # seconds; a shorter gap is not worth a cut to other footage
 
 
 def pick_source(ctx: StepContext):
@@ -44,6 +48,27 @@ def voice_offset(clip_start: float | None, cues: list, base: float = 0.3, max_wa
     return round(t, 3) if t <= max_wait else base
 
 
+def voice_file(root, stem: str):
+    f = root / "narration" / f"{stem}.mp3"
+    return f if f.is_file() and f.stat().st_size > 0 else None
+
+
+def clip_timing(ctx: StepContext, i: int, clip, cues: list | None = None, cdur: float | None = None) -> dict:
+    """When clip i's voice starts, how long the part is, and how many seconds the clip is too short."""
+    cdur = ffmpeg.duration(clip) if cdur is None else cdur
+    voice = voice_file(ctx.dir, f"{i:02d}")
+    if not voice:
+        return {"voice": None, "vdur": 0.0, "offset": 0.0, "length": cdur, "pad": 0.0}
+    vdur, offset = ffmpeg.duration(voice), 0.0
+    if ctx.option("align_narration"):
+        if cues is None:
+            cues = srt.read(ctx.file("srt")) if ctx.file("srt") else []
+        clip_list = ctx.option("clips", []) or []
+        offset = voice_offset(parse_ts(clip_list[i - 1]["start"]) if i <= len(clip_list) else None, cues)
+    length = offset + vdur + float(ctx.option("tail"))
+    return {"voice": voice, "vdur": vdur, "offset": offset, "length": length, "pad": max(0.0, length - cdur)}
+
+
 @register
 class Recap(Step):
     name = "recap"
@@ -59,7 +84,6 @@ class Recap(Step):
             raise StepSkipped("No clips yet (run 'Cut clips' and 'Reframe')")
         has_text = (ctx.dir / "narration.txt").is_file()
         lines = [x for x in (ctx.dir / "narration.txt").read_text(encoding="utf-8").splitlines() if x.strip()] if has_text else []
-        clip_list = ctx.option("clips", []) or []
         cues = srt.read(ctx.file("srt")) if (o["align_narration"] and ctx.file("srt")) else []
 
         encoder = ffmpeg.pick_encoder(o["encoder"])
@@ -72,83 +96,142 @@ class Recap(Step):
         font = myanmar_font(o["caption_font"] or "auto")
 
         parts_dir = ctx.out("recap_parts")
-        sig = {**o, "encoder": encoder, "source": src_dir.name, "preview": ctx.preview}
+        broll = ctx.out("broll")
+        fills = {f.stem: f for f in list_videos(broll) if f.stem.startswith("f")}
+        sig = {**o, "encoder": encoder, "source": src_dir.name, "preview": ctx.preview, "fills": sorted(fills)}
         force = ctx.option("force", False) or settings_changed(parts_dir, sig)
+        design = extras.load(ctx.dir)["design"]
+        effects = {i: film.clip_design(o["film_look"], o["film_look_on"], o["effects"], design, i)
+                   for i in range(1, len(clips) + 1)}
+        titles_exe = ffmpeg.libass_ffmpeg() if any(e["title"] for e in effects.values()) else None
+        exe = titles_exe or exe
+        line_looks = {extras.stem(x): film.line_look(o["film_look"], x["visual"]) for x in extras.wanted(ctx)}
         warnings, parts, failed = [], [], []
-        n = len(clips)
-        for i, clip in enumerate(clips, 1):
-            nn = f"{i:02d}"
+        # What plays, in order: (name, video, narration text, clip number or None for an extra line)
+        seq = [(f"{i:02d}", c, lines[i - 1] if i <= len(lines) else "", i) for i, c in enumerate(clips, 1)]
+        for x in reversed(extras.wanted(ctx) if has_text else []):
+            nn, video = extras.stem(x), broll / f"{extras.stem(x)}.mp4"
+            if x["after"] > len(clips):
+                continue
+            if not video.is_file() or not voice_file(ctx.dir, nn):
+                warnings.append(f"extra line {x['id']} left out (run 'Voice' and 'B-roll')")
+                continue
+            at = next((k for k, s in enumerate(seq) if s[3] == x["after"]), -1) + 1
+            seq.insert(at, (nn, video, x["text"], None))
+        n = len(seq)
+        for k, (nn, clip, text, i) in enumerate(seq, 1):
             voice = ctx.dir / "narration" / f"{nn}.mp3"
             part = parts_dir / f"{nn}.mp4"
+            fill = fills.get(f"f{nn}") if i else None
             info = ffmpeg.probe(clip)
             cdur, has_audio = info["duration"], bool(info["audio"])
             narrated = voice.is_file() and voice.stat().st_size > 0
             if not narrated and has_text:
                 failed.append(f"{nn} (narration/{voice.name} missing: run 'Voice')")
                 continue
-            if up_to_date(part, clip, *([voice] if narrated else [])) and not force:
+            fx = effects[i] if i else film.PLAIN        # extra lines got their effects in the B-roll step
+            look = fx["look"]
+            if not item_changed(parts_dir, nn, fx) and up_to_date(part, clip, *([voice] if narrated else []), *([fill] if fill else [])) and not force:
                 parts.append(part)
                 continue
 
-            if narrated:
-                vdur = ffmpeg.duration(voice)
-                start = parse_ts(clip_list[i - 1]["start"]) if i - 1 < len(clip_list) else None
-                offset = voice_offset(start, cues) if o["align_narration"] else 0.0
-                length = offset + vdur + float(o["tail"])
-                if length > cdur + 0.05:
-                    warnings.append(f"{nn}: voice is {length - cdur:.1f}s longer than the clip; last frame frozen")
+            if i:
+                t = clip_timing(ctx, i, clip, cues, cdur)
+                vdur, offset, length, pad = t["vdur"], t["offset"], t["length"], t["pad"]
             else:
-                vdur, offset, length = 0.0, 0.0, cdur
-            pad = max(0.0, length - cdur)
+                vdur, offset = ffmpeg.duration(voice), 0.3
+                length = offset + vdur + float(o["tail"])
+                pad = max(0.0, length - cdur)
+            if pad < MIN_FILL:
+                fill = None
+            if i and pad > 0.05:
+                warnings.append(f"{nn}: voice is {pad:.1f}s longer than the clip; " + ("continued with B-roll" if fill else "last frame frozen"))
 
-            vf = "[0:v]fps=25,setsar=1,format=yuv420p"
+            w, h = info["video"]["width"], info["video"]["height"]
+            more: list[str] = []                    # inputs after the clip and the voice
+            n_in = 1 + bool(narrated)
+            norm = f"fps={FPS},scale={w}:{h},setsar=1,format=yuv420p"
+            lead = film.REWIND if fx["enter"] == "rewind" and cdur > film.REWIND * 2 + 0.5 else 0.0
+            vf, join = f"[0:v]{norm}[c0]", "[c0]"
+            if lead:        # the first seconds of the clip, backwards at double speed, before it plays
+                more += ["-t", f"{lead * 2:.3f}", "-i", str(clip)]
+                vf += f";[{n_in}:v]{norm},reverse,setpts=PTS/2,fps={FPS},trim=duration={lead:.3f}[cr]"
+                join, n_in = "[cr]" + join, n_in + 1
+                offset, length = offset + lead, length + lead
+            if fill:
+                more += ["-i", str(fill)]
+                vf += f";[{n_in}:v]{norm}[c1]"
+                join, n_in = join + "[c1]", n_in + 1
+                pad = 0.2
+            vf += f";{join}concat=n={join.count('[')}:v=1:a=0"
             if pad > 0:
                 vf += f",tpad=stop_mode=clone:stop_duration={pad:.3f}"
-            ass = parts_dir / f".{nn}.ass"
+            vf += film.motion_filter(fx["motion"], w, h, length) + "[e0]"
+            cur = "[e0]"
+            over = film.overlay(fx["overlay"])
+            if over:
+                more += film.overlay_args(over[1])
+                vf += ";" + film.overlay_graph(cur, "[e1]", n_in, over[1], film.STRENGTH.get(over[0], 0.7), w, h)
+                cur, n_in = "[e1]", n_in + 1
+            if look != "off":
+                more += film.look_args(look)
+                vf += ";" + film.look_graph(look, cur, "[e2]", n_in, w, h)
+                cur = "[e2]"
+            vf += f";{cur}null"
+            ass, title_ass = parts_dir / f".{nn}.ass", parts_dir / f".{nn}.title.ass"
+            if fx["title"] and titles_exe:
+                cards.write_title(title_ass, fx["title"], w, h, lead + 0.4, length, font)
+                vf += f",subtitles='{title_ass}'"
+            elif fx["title"]:
+                warnings.append(f"{nn}: title left out (needs an ffmpeg with libass)")
             if o["captions"] and narrated:
                 marks_file = voice.with_suffix(".json")
                 marks = json.loads(marks_file.read_text(encoding="utf-8")) if marks_file.is_file() else []
-                w, h = info["video"]["width"], info["video"]["height"]
-                text = lines[i - 1] if i - 1 < len(lines) else ""
                 write_ass(ass, caption_events(text, marks, vdur, max_chars=round(34 * w / 1080) if h >= w else 60),
                           offset, w, h, font)
                 vf += f",subtitles='{ass}'"
-            vf += "[v]"
+            vf += film.enter_filter(fx["enter"]) + ",format=yuv420p[v]"
 
             ms = int(offset * 1000)
             delay = f"adelay={ms}:all=1," if ms else ""
             fmt = "aresample=48000,aformat=channel_layouts=stereo"
+            film_fmt = fmt + (f",adelay={round(lead * 1000)}:all=1" if lead else "")
             if not narrated:
-                af = f"[0:a]{fmt}[a]" if has_audio else "anullsrc=r=48000:cl=stereo[a]"
+                af = f"[0:a]{film_fmt}[a]" if has_audio else "anullsrc=r=48000:cl=stereo[a]"
                 inputs = ["-i", str(clip)]
             elif not has_audio:
                 af = f"[1:a]{fmt},{delay}apad[a]"
                 inputs = ["-i", str(clip), "-i", str(voice)]
             elif o["audio_mode"] == "fixed":
-                af = (f"[0:a]{fmt},volume={o['bg_volume']}[bg];[1:a]{fmt},{delay}anull[vo];"
+                af = (f"[0:a]{film_fmt},volume={o['bg_volume']}[bg];[1:a]{fmt},{delay}anull[vo];"
                       "[bg][vo]amix=inputs=2:duration=longest:normalize=0[a]")
                 inputs = ["-i", str(clip), "-i", str(voice)]
             else:  # duck
-                af = (f"[0:a]{fmt},volume={o['duck_volume']},apad[bg];[1:a]{fmt},{delay}apad,asplit=2[vo1][vo2];"
+                af = (f"[0:a]{film_fmt},volume={o['duck_volume']},apad[bg];[1:a]{fmt},{delay}apad,asplit=2[vo1][vo2];"
                       "[bg][vo1]sidechaincompress=threshold=0.012:ratio=14:attack=20:release=400[ducked];"
                       "[ducked][vo2]amix=inputs=2:duration=longest:normalize=0[a]")
                 inputs = ["-i", str(clip), "-i", str(voice)]
 
+            inputs += more
+            grainy = (look if i else line_looks.get(nn)) in film.GRAINY or (bool(fill) and o["film_look"] in film.GRAINY)
+            part_codec = ffmpeg.capped(codec, info["video"]["width"], info["video"]["height"]) if grainy else codec
             tmp = parts_dir / f".{nn}.partial.mp4"
             try:
                 ffmpeg.run_with(exe, [*inputs, "-filter_complex", f"{vf};{af}", "-map", "[v]", "-map", "[a]",
-                                      "-t", f"{length:.3f}", *codec, "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+                                      "-t", f"{length:.3f}", *part_codec, "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
                                       "-ac", "2", "-movflags", "+faststart", str(tmp)],
                                 total=length,
-                                on_progress=lambda p, m, i=i, name=clip.name: report((i - 1 + p) / (n + 1), f"{i}/{n} {name}"),
+                                on_progress=lambda p, m, k=k, name=clip.name: report((k - 1 + p) / (n + 1), f"{k}/{n} {name}"),
                                 label=f"part {nn}")
                 tmp.replace(part)
+                save_item(parts_dir, nn, fx)
                 parts.append(part)
             except Exception as e:
                 failed.append(f"{nn} ({clip.name}): {e}")
             finally:
                 tmp.unlink(missing_ok=True)
                 ass.unlink(missing_ok=True)
+                title_ass.unlink(missing_ok=True)
 
         if failed:
             raise RuntimeError("Not joining, because these parts failed: " + "; ".join(failed))
@@ -168,7 +251,7 @@ class Recap(Step):
             tmp.unlink(missing_ok=True)
             listfile.unlink(missing_ok=True)
         ctx.set_file("preview" if final.stem == "recap_preview" else "recap", final)
-        msg = f"{final.name} ({ffmpeg.duration(final):.0f}s, {encoder}{', captions' if exe != 'ffmpeg' else ''})"
+        msg = f"{final.name} ({ffmpeg.duration(final):.0f}s, {encoder}{', captions' if o['captions'] and has_text else ''})"
         if warnings:
             msg += " | " + " / ".join(warnings)
         report(1.0, msg)

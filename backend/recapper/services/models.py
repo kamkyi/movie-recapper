@@ -5,8 +5,18 @@ from pathlib import Path
 
 from recapper.core.config import get_settings
 from recapper.core.paths import models_dir
+from recapper.services import model_file
 
 HF_CACHE = Path.home() / ".cache" / "huggingface" / "hub"
+
+
+def configured(kind: str, key: str | None = None) -> model_file.Entry | None:
+    """The models.json entry of this type (and name), preferring one that is not switched off."""
+    try:
+        hits = [e for e in model_file.load() if e.type == kind and key in (None, e.key)]
+    except model_file.ModelFileError:
+        return None         # the build scripts report a broken file; the app keeps its defaults
+    return next((e for e in hits if e.pull is not False), hits[0] if hits else None)
 
 
 def whisper_ggml() -> list[Path]:
@@ -34,6 +44,10 @@ def ensure_face_model() -> Path:
     found = face_model()
     if found:
         return found
+    entry = configured("file", "face-detector")
+    if entry and entry.pull is False:
+        raise FileNotFoundError('Face model missing and "face-detector" is off in models.json. '
+                                "Set its pull to true, then run ./build.sh --models.")
     import urllib.request
     dst = models_dir() / "face" / "blaze_face_full_range.tflite"
     dst.parent.mkdir(parents=True, exist_ok=True)

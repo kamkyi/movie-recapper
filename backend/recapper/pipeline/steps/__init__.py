@@ -1,6 +1,8 @@
 """Importing this package registers every step in recapper.pipeline.base.REGISTRY."""
 from recapper.pipeline.steps import (  # noqa: F401
+    broll,
     cut,
+    explain,
     extract_audio,
     face_focus,
     look_scenes,
@@ -18,10 +20,10 @@ from recapper.pipeline.steps import (  # noqa: F401
 
 # The full "Recap now" pipeline, in order.
 FULL_PIPELINE = ["extract_audio", "transcribe", "scenes", "look_scenes", "story_check", "plan", "write_narration",
-                 "narrate", "cut", "reframe", "recap", "stranger_read"]
+                 "explain", "narrate", "cut", "reframe", "broll", "recap", "stranger_read"]
 # The two buttons on the project page.
 ANALYZE_PIPELINE = ["extract_audio", "transcribe", "scenes", "look_scenes", "story_check", "plan",
-                    "write_narration"]
-RECAP_PIPELINE = ["narrate", "cut", "reframe", "recap", "stranger_read"]
+                    "write_narration", "explain"]
+RECAP_PIPELINE = ["narrate", "cut", "reframe", "broll", "recap", "stranger_read"]
 # A quick look before the full render: first clips, small and fast (params preview=True).
-PREVIEW_PIPELINE = ["narrate", "cut", "reframe", "recap"]
+PREVIEW_PIPELINE = ["narrate", "cut", "reframe", "broll", "recap"]

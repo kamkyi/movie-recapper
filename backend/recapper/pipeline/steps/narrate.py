@@ -1,16 +1,19 @@
 """Burmese narration (port of legacy/scripts/make_narration.sh).
 
-One line of narration.txt -> narration/NN.mp3, with edge-tts (my-MM-ThihaNeural, slower and
-deeper), then ffmpeg adds bass, a light echo and even loudness. Existing files are kept.
+One line of narration.txt -> narration/NN.mp3 (extra story lines: narration/xNN.mp3). Two engines:
+- edge: edge-tts (my-MM-ThihaNeural, slower and deeper), then ffmpeg adds bass, a light echo and even loudness
+- gemini: Gemini speech; the AI picks the narrator and a tone for each line from the story (pipeline/voice.py)
+Existing files are kept.
 """
 import asyncio
 import json
 import time
 from pathlib import Path
 
+from recapper.pipeline import extras, voice
 from recapper.pipeline.base import Report, Step, StepContext, StepSkipped, register
 from recapper.pipeline.steps._util import item_changed, save_item
-from recapper.services import ffmpeg
+from recapper.services import ffmpeg, gemini_tts
 
 DEFAULTS = {
     "voice": "my-MM-ThihaNeural",
@@ -70,27 +73,46 @@ class Narrate(Step):
         only = ctx.option("only", None) or list(range(1, len(lines) + 1))[: ctx.limit() or None]
         out_dir = ctx.dir / "narration"
         out_dir.mkdir(exist_ok=True)
-        failed = []
-        for k, i in enumerate(only):
-            if not 1 <= int(i) <= len(lines):
-                failed.append(f"{i} (no such line)")
-                continue
-            n = f"{int(i):02d}"
+        failed = [f"{i} (no such line)" for i in only if not 1 <= int(i) <= len(lines)]
+        jobs = [(f"{int(i):02d}", lines[int(i) - 1]) for i in only if 1 <= int(i) <= len(lines)]
+        if not ctx.option("only", None):
+            jobs += [(extras.stem(x), x["text"]) for x in extras.wanted(ctx) if x["after"] <= len(lines)]
+        gemini = ctx.option("voice_engine", "edge") == "gemini"
+        note = ""
+        if gemini:
+            # In playing order, so the AI hears the story as the viewer will.
+            place = {extras.stem(x): (x["after"], 1) for x in extras.wanted(ctx)}
+            ordered = sorted(jobs, key=lambda j: place.get(j[0]) or (int(j[0]), 0))
+            report(0.0, "Choosing the voice and tones from the story")
+            direction, note = voice.direct(ctx, ordered, redo=ctx.option("force", False) and not ctx.option("only", None))
+            chosen = ctx.option("gemini_voice", "auto")
+            speaker = chosen if chosen in gemini_tts.VOICES else direction["voice"] or voice.FALLBACK_VOICE
+        for k, (n, text) in enumerate(jobs):
             mp3 = out_dir / f"{n}.mp3"
             # Remake a voice when its text or the voice settings (voice, rate, pitch, effects) change.
-            sig = {"text": lines[int(i) - 1], "voice": o["voice"], "rate": o["rate"], "pitch": o["pitch"], "fx": o["fx"]}
+            sig = {"text": text, "voice": o["voice"], "rate": o["rate"], "pitch": o["pitch"], "fx": o["fx"]}
+            if gemini:
+                sig = {"text": text, "engine": gemini_tts.model(), "voice": speaker,
+                       "tone": voice.tone_for(direction, n, text)}
             if (mp3.is_file() and mp3.stat().st_size > 0 and not ctx.option("force", False)
                     and not item_changed(out_dir, mp3.name, sig)):
                 continue
-            report(k / len(only), f"{i}/{len(lines)} making {mp3.name}")
+            report(k / len(jobs), f"{k + 1}/{len(jobs)} making {mp3.name}")
             raw, fx = out_dir / f".{n}.partial.mp3", out_dir / f".{n}.fx.mp3"
             try:
-                marks = tts(lines[int(i) - 1], raw, o["voice"], o["rate"], o["pitch"])
-                ffmpeg.run_quiet(["-i", str(raw), "-af", o["fx"], "-ar", "48000",
+                if gemini:
+                    gemini_tts.speak(text, raw, speaker, sig["tone"])
+                    marks = voice.sentence_marks(text, ffmpeg.duration(raw), ffmpeg.silences(raw, min_len=0.2))
+                else:
+                    marks = tts(text, raw, o["voice"], o["rate"], o["pitch"])
+                ffmpeg.run_quiet(["-i", str(raw), "-af", "loudnorm" if gemini else o["fx"], "-ar", "48000",
                                   "-c:a", "libmp3lame", "-b:a", "192k", str(fx)])
                 fx.replace(mp3)
                 save_item(out_dir, mp3.name, sig)
                 (out_dir / f"{n}.json").write_text(json.dumps(marks, ensure_ascii=False), encoding="utf-8")
+            except gemini_tts.GeminiVoiceError as e:
+                failed.append(f"{n}: {e}")
+                break       # the next lines would fail the same way
             except Exception as e:
                 failed.append(f"{n}: {e}")
             finally:
@@ -98,4 +120,5 @@ class Narrate(Step):
                 fx.unlink(missing_ok=True)
         if failed:
             raise RuntimeError("Failed: " + "; ".join(failed))
-        report(1.0, f"{len(only)} narration files in narration/")
+        report(1.0, f"{len(jobs)} narration files in narration/" + (f" (Gemini · {speaker})" if gemini else "")
+               + (f"; {note}" if note else ""))

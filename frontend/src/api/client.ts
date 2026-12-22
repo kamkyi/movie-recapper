@@ -49,6 +49,8 @@ export type Project = {
   config: Record<string, unknown>;
   has_thumb: boolean;
   has_narration_text: boolean;
+  has_extras: boolean;
+  has_broll: boolean;
   has_plan: boolean;
   has_scenes: boolean;
   has_story_check: boolean;
@@ -165,7 +167,28 @@ export type Quality = {
   score: number;
 };
 
+/** Effects of a film clip or card, chosen by the AI from the story. */
+export type Design = { look: string; overlay: string; motion: string; enter: string; why: string };
+export type ClipDesign = Design & { title: string };
+export type EffectKey = "look" | "overlay" | "motion" | "enter";
+export type EffectNames = Record<EffectKey, string[]>;
+export type ExtraLine = {
+  id?: number;
+  after: number;
+  kind: "who" | "why" | "skipped" | "meaning";
+  text: string;
+  visual: { type: "people" | "timeline" | "place" | "text" | "stock" | "freeze"; title: string; items: { label: string; note: string }[]; search: string; } & Partial<Design>;
+};
+export type Extras = { written_by: string | null; items: ExtraLine[]; scenery: Record<string, string>; design: Record<string, ClipDesign> };
+
+/** How the Gemini narrator reads the story. */
+export type VoiceDirection = { written_by: string | null; voice: string | null; why: string; tones: Record<string, { text: string; tone: string; edited?: boolean }> };
+
 export type StoryData = {
+  voice: VoiceDirection;
+  extras: Extras;
+  stock: string[];
+  effects: EffectNames;
   llm: LlmStatus;
   vision_ready: boolean;
   quality: Quality | null;
@@ -268,6 +291,8 @@ export const api = {
   config: (slug: string) => request<{ defaults: Config; config: Config; effective: Config }>(`/api/projects/${slug}/config`),
   saveConfig: (slug: string, body: Record<string, string | number | boolean | null>) =>
     request<{ defaults: Config; config: Config; effective: Config }>(`/api/projects/${slug}/config`, json("PUT", body)),
+  saveExtras: (slug: string, items: ExtraLine[], design: Record<string, ClipDesign>) => request<Extras>(`/api/projects/${slug}/extras`, json("PUT", { items, design })),
+  saveTones: (slug: string, tones: Record<string, string>) => request<VoiceDirection>(`/api/projects/${slug}/voice`, json("PUT", { tones })),
   story: (slug: string) => request<StoryData>(`/api/projects/${slug}/story`),
   saveNarration: (slug: string, lines: string[]) =>
     request<{ saved: number; changed: number[]; archived: string | null }>(`/api/projects/${slug}/narration`, json("PUT", { lines })),

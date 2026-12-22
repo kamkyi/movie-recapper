@@ -8,6 +8,7 @@ import json
 DEFAULTS: dict = {
     # ---- story / plan
     "language": "auto",              # speech language for transcription
+    "recap_mode": "story",           # story: retell the film | review: opinion and analysis, little footage
     "target_minutes": 5,             # total recap length the planner aims for
     "segments": 12,                  # number of clips in the recap
     "plot_summary": "",              # given by the user when the SRT has gaps
@@ -15,7 +16,18 @@ DEFAULTS: dict = {
     "narration_language": "Burmese",
     "chars_per_second": 14.3,        # measured on the demo: my-MM-ThihaNeural at -15 % rate
 
-    # ---- voice (edge-tts)
+    # ---- extra story lines and B-roll
+    "extra_lines": True,             # short explaining lines between clips, with cards or stock video
+    "extra_share": 0.2,              # their length, as a share of the narration
+    "gap_fill": "broll",             # voice longer than its clip: broll (stock video, needs a key) | freeze
+    "film_look": "auto",             # auto: the AI picks one per clip and card, from the story | off | one fixed look
+    "film_look_on": "broll",         # a fixed look goes on: broll (cards and B-roll) | all (the film clips too)
+    "effects": "medium",             # how much the AI may use effects: off | subtle | medium | strong
+
+    # ---- voice
+    "voice_engine": "edge",          # edge (Microsoft, free) | gemini (acts the story; the AI picks a tone per line)
+    "gemini_voice": "auto",          # auto: the AI picks the narrator for the film | a name from services/gemini_tts.py
+    # edge only:
     "voice": "my-MM-ThihaNeural",
     "rate": "-15%",
     "pitch": "-8Hz",
@@ -87,12 +99,13 @@ def out_size(ratio: str, short_side: int) -> tuple[int, int]:
 # Keys the Settings page may set for every project, by category. Look-tab keys (shape, crop,
 # background, logo, text) stay per project and are not here.
 CATEGORIES: dict[str, list[str]] = {
-    "story": ["narration_language", "segments", "target_minutes", "chars_per_second", "use_film_knowledge"],
+    "story": ["recap_mode", "narration_language", "segments", "target_minutes", "chars_per_second", "use_film_knowledge",
+              "extra_lines", "extra_share"],
     "scenes": ["scene_threshold", "look_scenes"],
-    "voice": ["voice", "rate", "pitch", "fx"],
+    "voice": ["voice_engine", "gemini_voice", "voice", "rate", "pitch", "fx"],
     "transcription": ["language"],
     "sound": ["audio_mode", "duck_volume", "bg_volume", "align_narration", "tail", "captions", "caption_font"],
-    "video": ["resolution", "quality", "encoder"],
+    "video": ["resolution", "quality", "encoder", "gap_fill", "film_look", "film_look_on", "effects"],
 }
 GLOBAL_KEYS = {k for keys in CATEGORIES.values() for k in keys}
 _SETTING = "project_defaults"

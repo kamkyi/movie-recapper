@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from recapper.core import db
 from recapper.core.paths import project_dir
 from recapper.llm import registry
+from recapper.pipeline import extras, film, voice
 from recapper.pipeline.base import get_step
 from recapper.pipeline.options import DEFAULTS, GLOBAL_KEYS, effective_defaults
 from recapper.pipeline.steps import ANALYZE_PIPELINE, FULL_PIPELINE, PREVIEW_PIPELINE, RECAP_PIPELINE
@@ -19,6 +20,7 @@ from recapper.pipeline.story import (
     PLAN_FILE, SCENE_NOTES_FILE, archive, load_json, parse_ts, save_json, transcript_quality,
 )
 from recapper.pipeline.transcribe import srt
+from recapper.services import stock
 
 router = APIRouter(prefix="/api", tags=["story"])
 
@@ -39,7 +41,7 @@ async def pipelines() -> dict:
 
 
 SHORT = {"gemini": "Gemini", "claude": "Claude", "openai": "GPT", "ollama": "Ollama"}
-STORY_STEPS = ("story_check", "plan", "write_narration", "stranger_read")
+STORY_STEPS = ("story_check", "plan", "write_narration", "explain", "stranger_read")
 
 
 @router.get("/step-engines")
@@ -123,7 +125,30 @@ async def story(slug: str) -> dict:
                    "sample": [s for s in scenes.get("scenes", []) if s.get("frame")][:: max(1, scenes.get("count", 1) // 24)][:24]},
         "narration": read_lines(text) if text.is_file() else [],
         "clips": p.config.get("clips", []),
+        "extras": extras.load(root),
+        "stock": stock.providers(),
+        "voice": voice.load(root),
+        "effects": {"look": list(film.LOOKS), "overlay": ["none", *film.names()], "motion": list(film.MOTIONS),
+                    "enter": list(film.ENTERS)},
     }
+
+
+class VoiceIn(BaseModel):
+    tones: dict[str, str]       # "01" or "x01" -> how to read that line
+
+
+@router.put("/projects/{slug}/voice")
+async def put_voice(slug: str, body: VoiceIn) -> dict:
+    """Save edited tones. 'Voice' records those lines again; the AI leaves them alone from now on."""
+    _project(slug)
+    root = project_dir(slug)
+    data = voice.load(root)
+    for n, tone in body.tones.items():
+        t, tone = data["tones"].get(n), voice.clean_tone(tone)
+        if t and tone and tone != t.get("tone"):
+            data["tones"][n] = {**t, "tone": tone, "edited": True}
+    voice.save(root, data)
+    return data
 
 
 class NarrationIn(BaseModel):
@@ -151,6 +176,28 @@ async def put_narration(slug: str, body: NarrationIn) -> dict:
             s["narration"] = x
         save_json(root / PLAN_FILE, plan)
     return {"saved": len(lines), "changed": changed, "archived": str(moved.relative_to(root)) if moved else None}
+
+
+class ExtrasIn(BaseModel):
+    items: list[dict]
+    design: dict[str, dict] | None = None      # clip number -> effects
+
+
+@router.put("/projects/{slug}/extras")
+async def put_extras(slug: str, body: ExtrasIn) -> dict:
+    """Save edited extra story lines. Voice and pictures of changed lines are remade on the next run."""
+    _project(slug)
+    root = project_dir(slug)
+    text = root / "narration.txt"
+    clips = len(read_lines(text)) if text.is_file() else 0
+    items, dropped = extras.clean_items(body.items, clips)
+    if dropped:
+        raise HTTPException(400, "Every extra line needs text and a clip to follow")
+    data = {**extras.load(root), "items": items}
+    if body.design is not None:
+        data["design"] = extras.clean_designs(body.design, clips)
+    extras.save(root, data)
+    return data
 
 
 @router.get("/projects/{slug}/results")
