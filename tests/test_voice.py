@@ -122,3 +122,12 @@ def test_no_key(tmp_path, monkeypatch):
 def test_sentence_borders_snap_to_pauses():
     marks = voice.sentence_marks("aaaa။ bbbb။", 4.0, [(0.0, 0.2), (2.3, 2.7), (3.8, 4.0)])
     assert [(m["start"], m["end"]) for m in marks] == [(0.2, 2.5), (2.5, 3.8)]
+
+
+def test_line_names_as_the_ai_writes_them(ctx, api, monkeypatch):
+    assert [voice._line_name(v) for v in ("01", "1", 1, "Line 12", "x1", "Line x01", "?")] == \
+        ["01", "01", "01", "12", "x01", "x01", ""]
+    monkeypatch.setattr(voice, "ask_json", lambda *a, **k: ({"voice": "Kore", "why": "", "tones": [
+        {"line": "1", "tone": "sad"}, {"line": "because", "tone": "calm"}]}, "Fake"))       # or the sentence itself
+    assert "no tone for 1 line" in run(ctx)
+    assert {n: t["tone"] for n, t in voice.load(ctx.dir)["tones"].items()} == {"01": "sad", "x01": "calm", "02": voice.NEUTRAL}

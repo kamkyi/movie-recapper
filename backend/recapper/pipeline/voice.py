@@ -14,18 +14,20 @@ VOICE_FILE = "voice.json"
 FALLBACK_VOICE = "Sulafat"
 NEUTRAL = "natural and engaged, like telling a friend the story"
 
-SCHEMA = {
-    "type": "object",
-    "properties": {
-        "why": {"type": "string", "description": "Why this voice fits the story, one short sentence"},
-        "voice": {"type": "string", "enum": list(VOICES)},
-        "tones": {"type": "array", "items": {
-            "type": "object", "properties": {"line": {"type": "string"}, "tone": {"type": "string"}},
-            "required": ["line", "tone"], "additionalProperties": False}},
-    },
-    "required": ["why", "voice", "tones"],
-    "additionalProperties": False,
-}
+def schema(names: list[str]) -> dict:
+    """The reply the AI must give. The line names are listed: without that it wrote the whole sentence instead."""
+    return {
+        "type": "object",
+        "properties": {
+            "why": {"type": "string", "description": "Why this voice fits the story, one short sentence"},
+            "voice": {"type": "string", "enum": list(VOICES)},
+            "tones": {"type": "array", "items": {
+                "type": "object", "properties": {"line": {"type": "string", "enum": names}, "tone": {"type": "string"}},
+                "required": ["line", "tone"], "additionalProperties": False}},
+        },
+        "required": ["why", "voice", "tones"],
+        "additionalProperties": False,
+    }
 
 SYSTEM = """You direct the narrator of a short film video. One narrator reads every line, in the order given.
 voice: choose the narrator whose character fits the whole film (its genre, mood and audience):
@@ -40,6 +42,12 @@ into each other like one person telling one story. Do not overact: strong emotio
 
 def clean_tone(v) -> str:
     return re.sub(r"[<>\[\]{}]", "", " ".join(str(v or "").split()))[:160].strip()
+
+
+def _line_name(v) -> str:
+    """The AI may write line 01 as "1", "Line 01" or "line 1"."""
+    m = re.search(r"(x?)(\d+)", str(v).lower())
+    return f"{m[1]}{int(m[2]):02d}" if m else ""
 
 
 def load(root: Path) -> dict:
@@ -74,19 +82,22 @@ def direct(ctx, jobs: list[tuple[str, str]], redo: bool = False) -> tuple[dict, 
     ask = "\n\n".join(x for x in (f"Story outline:\n{plan.get('outline') or '(none)'}", story_extras(ctx.dir, ctx.option),
                                   f"The lines:\n{lines}") if x)
     try:
-        reply, who = ask_json(system, ask, SCHEMA, effort="medium", max_tokens=8000, required=("tones",))
+        reply, who = ask_json(system, ask, schema([n for n, _ in jobs]), effort="medium", max_tokens=8000, required=("tones",))
     except Exception as e:      # the voice still works without direction
         return data, f"the AI could not choose the tones ({str(e)[:120]}), so new lines are read in a neutral tone"
-    got = {str(t.get("line")).removeprefix("Line ").strip(): clean_tone(t.get("tone"))
+    by_text = {" ".join(text.split()): n for n, text in jobs}
+    got = {by_text.get(" ".join(str(t.get("line")).split())) or _line_name(t.get("line")): clean_tone(t.get("tone"))
            for t in reply["tones"] or [] if isinstance(t, dict)}
-    tones = {**old, **{n: {"text": text, "tone": got[n]} for n, text in jobs if n in todo and got.get(n)}}
+    forgot = sum(not got.get(n) for n in todo)
+    # A line the AI forgot gets the neutral tone, so it can be edited and the AI is not asked again on every run.
+    tones = {**old, **{n: {"text": text, "tone": got.get(n) or NEUTRAL} for n, text in jobs if n in todo}}
     # The narrator stays the same person when only some lines are new.
     if redo or not data["voice"]:
         data["voice"] = reply.get("voice") if reply.get("voice") in VOICES else data["voice"] or FALLBACK_VOICE
         data["why"] = " ".join(str(reply.get("why") or "").split())[:200]
     data = {**data, "written_by": who, "tones": tones}
     save(ctx.dir, data)
-    return data, ""
+    return data, f"the AI gave no tone for {forgot} line(s): read in a neutral tone" if forgot else ""
 
 
 def tone_for(data: dict, name: str, text: str) -> str:

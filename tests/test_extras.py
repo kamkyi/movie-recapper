@@ -256,3 +256,12 @@ def test_every_look_renders(look, tmp_path):
     ffmpeg.run_quiet(["-f", "lavfi", "-i", "testsrc=s=180x320:d=0.4:r=25", *film.look_args(look), "-filter_complex", g,
                       "-map", "[v]", "-t", "0.4", str(tmp_path / "o.mp4")])
     assert ffmpeg.probe(tmp_path / "o.mp4")["video"]["height"] == 320
+
+
+def test_ai_never_puts_a_name_on_a_film_frame(project, monkeypatch):
+    monkeypatch.setattr(ex, "llm_ready", lambda: True)
+    monkeypatch.setattr(ex, "ask_json", lambda *a, **k: ({"lines": [
+        line(1, "x", type="freeze", items=[{"label": "Ann", "note": "spy"}])], "clips": []}, "Fake"))
+    project.params.update(extra_share=1.0)
+    ex.Explain().run(project, lambda p, m: None)
+    assert extras.load(project.dir)["items"][0]["visual"]["type"] == "people"

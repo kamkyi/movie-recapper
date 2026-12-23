@@ -365,7 +365,7 @@ Each category can also be pinned to one provider ("Only Gemini", "Only Ollama"�
 | Gemini (Google) | `gemini-3.5-flash-lite` | ✓ |
 | Ollama (local) | `llama3.2:3b` (text), `moondream` (scenes) | only vision models (moondream, llava, gemma3, qwen2.5vl…) |
 
-- **Auto** (default): uses the first configured provider in the category's order. If a call fails (bad key, no credit, network error, or a reply that isn't valid JSON twice), it tries the next one. Busy errors (HTTP 429/500/503) are retried first.
+- **Auto** (default): uses the first configured provider in the category's order. If a call fails (bad key, no credit, network error, or a reply that isn't valid JSON twice), it tries the next one. Busy errors (HTTP 429/500/503) and requests with no answer are retried first; Gemini on Auto then uses its next newest model for 10 minutes.
 - **Pinned**: choose a single provider for a category. It is used alone, with no fallback.
 - **Algorithm only**: with no provider configured, the app still produces a highlight recap, without narration.
 
@@ -424,7 +424,7 @@ After the narration, the AI reads the recap like a viewer who never saw the film
 
 - **Cards drawn by the app:** who is who, timeline, place, big text. No downloads, works offline.
 - **Stock video** from Pexels or Pixabay, with a free key (Settings → AI keys & models). Clips are kept in `data/broll/`, so nothing is downloaded twice, and `broll_credits.txt` in the project lists the source, author and license page of each one. Check the license before you publish.
-- **Freeze frame + name:** the film stops on the last frame, with a name plate.
+- **Freeze frame + name:** the film stops on the last frame, with a name plate. Only you can choose this one, in the **Story** tab: the AI does not see who is in the frame and could name the wrong person.
 
 Edit, add or remove lines in the **Story** tab. In Settings you can switch them off or change their length (default: up to 20% of the narration). When a voice is longer than its clip, stock video fills the gap; without a key, or with *Freeze the last frame* chosen, the last frame continues with a slow zoom.
 
@@ -459,7 +459,7 @@ Settings → Voice → **Narrator engine**:
 - If Google's usage limit is reached, the step stops and finished lines are kept. Run it again later.
 - Gemini gives no sentence times, so captions are matched to the pauses in the voice.
 - Whisper can't be a narrator: it only turns speech into text.
-- New in 1.0.2, and so far tested only against a simulated Gemini service. Listen to a preview before you render a whole film.
+- Listen to a preview before you render a whole film.
 
 ---
 
@@ -610,6 +610,7 @@ The tests use a temporary data folder and an in-memory key store, so they never 
 |---|---|
 | Can't find the address of the dashboard | Look for the green *dashboard is running* box in the Terminal: it shows the URL and port |
 | `address already in use` on port 8765 | `./recap.sh` now moves to the next free port by itself. To free 8765: `lsof -ti tcp:8765 \| xargs kill` |
+| Gemini `HTTP 503 ... high demand`, `429` or a timeout | Google is busy, or your limit for that model is used up. With the model on **Auto**, the app tries again and then uses the next Gemini model for 10 minutes. If all are busy, click **Continue from here** later |
 | LLM test: `HTTP 404 ... model ... is no longer available` | The provider retired that model. Set the model menu in Settings to **Auto** (it switches by itself) or pick a newer model |
 | Story tab has no narrative | The story steps haven't run, or failed because the LLM failed. Fix the LLM (Settings → **Test**), then click **Scan & analyze** again. Finished steps such as the transcript are reused |
 | `FileNotFoundError: Face model not found in .../models/face` | The app now downloads it on first use. Offline? Run `./build.sh --models` when you are online |
@@ -640,6 +641,12 @@ The tests use a temporary data folder and an in-memory key store, so they never 
 
 ## What's new
 
+**After 1.0.2** (on `main`)
+- *Look at scenes* no longer runs out of memory with a local Ollama model
+- Gemini: a request with no answer is sent again, and when a model is overloaded or its limit is used up, Auto uses the next one for 10 minutes
+- Gemini narrator: every line now gets its own tone (the lines over the clips were read in a neutral tone)
+- The AI introduces people on a card, no longer on a film frame, where it could name the wrong person
+
 **1.0.2**
 - **Story design:** the AI picks a look, overlay, camera move, start effect (with rewind) and title for each clip and card, with its reason. Off, subtle, medium or strong
 - **Extra story lines** explain who, why, what was skipped and what it means, over animated cards, stock video (Pexels / Pixabay) or freeze frames
@@ -647,7 +654,7 @@ The tests use a temporary data folder and an in-memory key store, so they never 
 - **Gemini narrator:** voice and tone of each line set from the story, editable
 - When a voice is longer than its clip, stock video or a slowly moving frame fills the gap
 - **`models.json`** decides which models are downloaded. `./build.sh --models` fetches only the missing ones; `./build-no-cache.sh` downloads and builds everything again. Ollama is installed if a model needs it
-- Not yet tried with the real services: stock video downloads and the Gemini voice
+- Not yet tried with the real service: stock video downloads
 
 **1.0.1**
 - Two build commands with stages: `./build.sh` and `./build-no-cache.sh`, each with `--backend`, `--frontend`, `--models`. A fresh computer needs only `./recap.sh` (uv, Node 20 and ffmpeg are installed for you)

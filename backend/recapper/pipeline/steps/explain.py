@@ -28,7 +28,7 @@ SCHEMA = {
                 "visual": {
                     "type": "object",
                     "properties": {
-                        "type": {"type": "string", "enum": list(extras.VISUALS)},
+                        "type": {"type": "string", "enum": [v for v in extras.VISUALS if v != "freeze"]},
                         "title": _S,
                         "items": {"type": "array", "items": {
                             "type": "object", "properties": {"label": _S, "note": _S},
@@ -65,9 +65,6 @@ Each line has a picture shown while it is spoken. Choose the type that explains 
 - text: one strong short statement in title
 - stock: mood footage (weather, city, road, sea, night); search = 2-4 plain English words. No names of
   people, films or characters in search, and nothing that must look like the film itself
-- freeze: the film's picture stops on the last frame before this line, with a name plate; items = one person or
-  thing, label = name, note = who or what it is. Good for introducing someone who is on screen at that moment; use
-  it at most twice
 
 You are also the video's designer. Decide the effects of every film clip and of every line's picture. Every effect
 must come from the story: first write in 'why' what happens or is felt at that moment, then choose what shows it.
@@ -80,7 +77,7 @@ motion:
 {motions}
 enter, how it begins:
 {enters}
-  rewind works only on film clips. For a freeze picture, flash feels like a photo being taken.
+  rewind works only on film clips.
 title (clips only): a few words that appear on the picture when the viewer needs them, such as a new time, a new
 place or a turning point; otherwise empty.
 Be consistent, so viewers learn what an effect means: the same time or place keeps the same look, and neighbouring
@@ -93,7 +90,7 @@ REVIEW = """
 
 This video is a review, so most lines are 'meaning': after nearly every clip add a comment of 2-4 sentences that
 judges or interprets what the clip just showed, with a reason. Use who / why / skipped only where viewers would be
-lost. Do not retell the film. Prefer cards and stock video; use freeze only to point at something in the picture.
+lost. Do not retell the film. Use cards and stock video.
 Keep the effects quieter than in a story recap: they must not hide what you are judging."""
 AMOUNT = {
     "off": "Use no effects except the look: everything else stays plain.",
@@ -149,6 +146,9 @@ class Explain(Step):
         data, who = ask_json(system, ask, SCHEMA, effort="medium", max_tokens=24000,
                              required=("lines",))
         items, dropped = extras.clean_items(data["lines"] or [], len(lines), budget * 1.15)
+        for x in items:     # the AI cannot see who is in a frame, so it could name the wrong person: use a card
+            if x["visual"]["type"] == "freeze":
+                x["visual"]["type"] = "people" if x["visual"]["items"] else "text"
         clips_out = {str(c.get("clip")): c for c in data.get("clips") or [] if isinstance(c, dict)}
         scenery = {i: c["search"] for i, c in clips_out.items() if c.get("search")}
         design = extras.clean_designs(clips_out, len(lines))
