@@ -8,6 +8,7 @@ Project option look_scenes:
 The notes go to scene_notes.json, which story_check and plan read, so stretches with no
 dialogue (action, music, broken transcription) still get described.
 """
+from recapper.llm.base import LLMError
 from recapper.llm.json_call import ask_json, vision_ready
 from recapper.pipeline.base import Report, Step, StepContext, StepSkipped, register
 from recapper.pipeline.story import (SCENE_NOTES_FILE, SCENES_FILE, hms, load_json, save_json, silent_gaps,
@@ -139,7 +140,7 @@ class LookScenes(Step):
         idx = pick_scenes(scenes, holes)
         if how == "auto" and holes:      # only the broken parts: fewer frames, less API credit
             idx = [i for i in idx if any(a <= scenes[i]["start"] < b for a, b in holes)] or idx
-        notes, who = [], ""
+        notes, who, failed = [], "", 0
         size = batch_size()
         for b in range(0, len(idx), size):
             ctx.check_cancel()
@@ -148,7 +149,13 @@ class LookScenes(Step):
             listing = "\n".join(f"Frame {k + 1}: at {hms(scenes[i]['start'])[:8]}" for k, i in enumerate(batch))
             report(b / len(idx), f"Looking at frames {b + 1}-{b + len(batch)} of {len(idx)}")
             if size == 1:      # small local model: one plain sentence, no JSON (they break it)
-                what, who = describe_one(images[0])
+                try:
+                    what, who = describe_one(images[0])
+                except LLMError:
+                    failed += 1
+                    if failed >= 3:     # not one bad picture: the model does not work
+                        raise
+                    what = ""
                 data = {"notes": [{"index": 1, "what": what}] if what else []}
             else:
                 data, who = ask_json(SYSTEM, f"{len(batch)} frames, in order:\n{listing}\n\n"
@@ -161,4 +168,4 @@ class LookScenes(Step):
                     notes.append({"scene": batch[k], "start": s["start"], "end": s["end"],
                                   "what": str(n.get("what", "")).strip()[:300]})
         save_json(out, {"by": who, "count": len(notes), "notes": notes})
-        report(1.0, f"Described {len(notes)} scenes ({who})")
+        report(1.0, f"Described {len(notes)} scenes ({who})" + (f"; {failed} left out (the model failed on them)" if failed else ""))

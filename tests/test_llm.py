@@ -67,3 +67,26 @@ def test_auto_model_rank():
     assert rank("gemini", ["gemini-3-pro"]) is None
     assert rank("claude", ["claude-new", "claude-old"]) == "claude-new"
     assert rank("openai", ["gpt-x"]) is None
+
+
+def test_ollama_frees_picture_memory_and_survives_a_crash(monkeypatch):
+    import httpx
+    from recapper.llm import ollama
+    sent, replies = [], []
+
+    def post(url, json, timeout):
+        sent.append(json)
+        return replies.pop(0) if replies else httpx.Response(200, json={"message": {"content": "ok"}})
+    monkeypatch.setattr(ollama.httpx, "post", post)
+    monkeypatch.setattr(ollama.time, "sleep", lambda s: None)
+    monkeypatch.setattr(ollama, "_pictures", 0)
+    p = ollama.OllamaProvider(model="moondream", vision_only=True)
+    for _ in range(2 * ollama.UNLOAD_EVERY):
+        p.complete("", "x", images=[b"1"])
+    assert [i + 1 for i, b in enumerate(sent) if b.get("keep_alive") == 0] == [ollama.UNLOAD_EVERY, 2 * ollama.UNLOAD_EVERY]
+    crash = httpx.Response(500, json={"error": "unexpected EOF"})
+    replies[:] = [crash]
+    assert p.complete("", "x", images=[b"1"]) == "ok"
+    replies[:] = [crash, crash]
+    with pytest.raises(LLMError, match="500"):
+        p.complete("", "x", images=[b"1"])

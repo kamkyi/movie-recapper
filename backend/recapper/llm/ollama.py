@@ -9,6 +9,11 @@ from recapper.core.config import get_settings
 from recapper.llm import models as llm_models
 from recapper.llm.base import LLMError
 
+# Ollama keeps about 155 MB in memory for every picture it has seen, up to 8 GB: more than a small computer has, so
+# the model crashed after some 50 pictures. Unloading it now and then frees that memory; loading takes a few seconds.
+UNLOAD_EVERY = 10
+_pictures = 0
+
 _reach_cache: dict[str, tuple[float, bool]] = {}
 
 
@@ -64,10 +69,20 @@ class OllamaProvider:
         }
         if json_schema:
             body["format"] = json_schema
-        try:
-            r = httpx.post(f"{self._host()}/api/chat", json=body, timeout=600)
-        except httpx.HTTPError as e:
-            raise LLMError(f"Ollama: connection failed: {e}") from e
+        global _pictures
+        if images:
+            _pictures += len(images)
+            if _pictures >= UNLOAD_EVERY:
+                body["keep_alive"] = 0
+                _pictures = 0
+        for attempt in range(2):
+            try:
+                r = httpx.post(f"{self._host()}/api/chat", json=body, timeout=600)
+            except httpx.HTTPError as e:
+                raise LLMError(f"Ollama: connection failed: {e}") from e
+            if r.status_code != 500 or attempt:
+                break
+            time.sleep(2)       # the model crashed: Ollama starts it again, with empty memory, on the next request
         if r.status_code != 200:
             raise LLMError(f"Ollama: HTTP {r.status_code}: {r.text[:300]}")
         return r.json().get("message", {}).get("content", "")

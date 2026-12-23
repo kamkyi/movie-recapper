@@ -621,6 +621,7 @@ The tests use a temporary data folder and an in-memory key store, so they never 
 | `Requested int8 compute type, but the target device or backend do not support efficient int8 computation` | Fixed in 1.0.1: GPUs older than GTX 10xx (e.g. GTX 950M) transcribe on the CPU in int8 instead |
 | `write_narration: The LLM did not return valid JSON` | Fixed in 1.0.1: Gemini uses structured output; a provider that keeps sending bad JSON hands the job to the next one |
 | Settings → Scenes: *Ollama is not running* | Start the app with `./recap.sh` (it starts Ollama), or pick Auto / Gemini |
+| `Ollama: HTTP 500 ... unexpected EOF` in *Look at scenes* | Ollama ran out of memory after about 50 pictures. Fixed after 1.0.2: update the app and restart it |
 | *Look at scenes* is slow or vague with moondream | Small local models on old GPUs are slow (~10 s per picture). Pin Scenes to Gemini, or try `RECAP_VISION_MODEL=qwen2.5vl:3b` on a faster GPU |
 | "Copyright text needs an ffmpeg with libass" | `brew install ffmpeg-full`. It is used only for steps that draw text |
 | `The Gemini voice needs a Gemini API key` | Add the key in Settings → AI keys & models, or set the narrator engine back to edge-tts |
