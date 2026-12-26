@@ -24,7 +24,7 @@ from recapper.core.config import get_settings
 log = logging.getLogger("recapper.secrets")
 
 SERVICE = "recapper"
-NAMES = ("anthropic_api_key", "openai_api_key", "gemini_api_key", "pexels_api_key", "pixabay_api_key")
+NAMES = ("anthropic_api_key", "openai_api_key", "gemini_api_key", "did_api_key", "pexels_api_key", "pixabay_api_key")
 
 _lock = threading.Lock()
 _cache: dict[str, str | None] = {}

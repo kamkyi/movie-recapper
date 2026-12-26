@@ -25,7 +25,7 @@ class SettingsIn(BaseModel):
 
 
 PROVIDER_KEYS = {"claude": "anthropic_api_key", "openai": "openai_api_key", "gemini": "gemini_api_key",
-                 "pexels": "pexels_api_key", "pixabay": "pixabay_api_key"}
+                 "did": "did_api_key", "pexels": "pexels_api_key", "pixabay": "pixabay_api_key"}
 
 
 def keys_view() -> dict:

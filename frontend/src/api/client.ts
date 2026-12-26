@@ -109,6 +109,27 @@ export type SettingsIn = {
   face_device?: string;
   defaults?: Record<string, string | number | boolean | null>;
 };
+export type StudioOptions = {
+  local: boolean;
+  cloud: boolean;
+  local_voice: boolean;
+  gemini_voice: boolean;
+  languages: Record<string, string>;
+  writers: Record<string, boolean>;
+  ratios: string[];
+  looks: string[];
+  motions: string[];
+  overlays: string[];
+};
+type StudioDraftInput = { brief: string; provider: string; platform: string; language: string; seconds: number };
+export type StudioRender = {
+  id: string;
+  status: "queued" | "running" | "failed" | "done";
+  progress: number;
+  message: string;
+  ratio: string;
+  captions: boolean;
+};
 export type LogoInfo = { project_logo: boolean; default_logo: boolean; has_logo: boolean; animated: boolean };
 export type DeleteInfo = { folder: string; folder_bytes: number; source: string; source_inside: boolean; source_bytes: number };
 export type ExportResult = { ok: boolean; path?: string; bytes?: number; cancelled?: boolean; need_path?: boolean; error?: string; default_dir?: string };
@@ -245,6 +266,14 @@ const json = (method: string, body: unknown): RequestInit => ({
 });
 
 export const api = {
+  studioOptions: () => request<StudioOptions>("/api/studio/options"),
+  studioDraft: (body: StudioDraftInput) =>
+    request<{ dialogue: string; model: string }>("/api/studio/draft", json("POST", body)),
+  studioEditPlan: (body: FormData) => request<{
+    look: string; motion: string; overlay: string; cutaway: string; broll: string; position: number; model: string; used_portrait: boolean;
+  }>("/api/studio/edit-plan", { method: "POST", body }),
+  studioRender: (id: string) => request<StudioRender>(`/api/studio/renders/${id}`),
+  startStudioRender: (body: FormData) => request<StudioRender>("/api/studio/renders", { method: "POST", body }),
   projects: () => request<Project[]>("/api/projects"),
   project: (slug: string) => request<Project>(`/api/projects/${slug}`),
   register: (path: string, name?: string) => request<Project>("/api/projects/register", json("POST", { path, name })),
@@ -291,7 +320,12 @@ export const api = {
   config: (slug: string) => request<{ defaults: Config; config: Config; effective: Config }>(`/api/projects/${slug}/config`),
   saveConfig: (slug: string, body: Record<string, string | number | boolean | null>) =>
     request<{ defaults: Config; config: Config; effective: Config }>(`/api/projects/${slug}/config`, json("PUT", body)),
-  saveExtras: (slug: string, items: ExtraLine[], design: Record<string, ClipDesign>) => request<Extras>(`/api/projects/${slug}/extras`, json("PUT", { items, design })),
+  saveExtras: (slug: string, items: ExtraLine[] | null, design: Record<string, ClipDesign>) => request<Extras>(`/api/projects/${slug}/extras`, json("PUT", { items, design })),
+  scenePreview: async (slug: string, clip: number, design: ClipDesign) => {
+    const response = await fetch(`/api/projects/${slug}/scene-preview`, json("POST", { clip, design }));
+    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail ?? response.statusText);
+    return response.blob();
+  },
   saveTones: (slug: string, tones: Record<string, string>) => request<VoiceDirection>(`/api/projects/${slug}/voice`, json("PUT", { tones })),
   story: (slug: string) => request<StoryData>(`/api/projects/${slug}/story`),
   saveNarration: (slug: string, lines: string[]) =>

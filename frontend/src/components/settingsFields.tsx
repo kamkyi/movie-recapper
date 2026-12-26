@@ -1,4 +1,6 @@
-/** Project settings fields, shared by the main Settings page (app-wide defaults) and a project's Settings tab. */
+/** Project settings fields, shared by the main Settings page and a project's Settings tab. */
+import { useId } from "react";
+
 export type Value = string | number | boolean;
 
 export type Field =
@@ -6,7 +8,7 @@ export type Field =
   | { key: string; label: string; type: "number"; step?: number; min?: number; max?: number; help?: string }
   | { key: string; label: string; type: "range"; min: number; max: number; help?: string }
   | { key: string; label: string; type: "bool"; help?: string }
-  | { key: string; label: string; type: "text"; help?: string };
+  | { key: string; label: string; type: "text"; help?: string; suggestions?: string[] };
 
 export const FIELDS: Record<string, Field> = {
   // video
@@ -17,12 +19,15 @@ export const FIELDS: Record<string, Field> = {
     options: [["broll", "Show B-roll (stock video)"], ["freeze", "Freeze the last frame (slow zoom)"]] },
   film_look: { key: "film_look", label: "Film look", type: "select",
     options: [["auto", "Auto: the AI picks per scene, from the story"], ["off", "Off"], ["cinema", "Always cinema (fine grain)"], ["old", "Always old film (sepia, scratches)"],
-      ["noir", "Always noir (black and white)"], ["cold", "Always cold"], ["warm", "Always warm"], ["dream", "Always dream (soft glow)"]] },
+      ["noir", "Always noir (black and white)"], ["cold", "Always cold"], ["warm", "Always warm"], ["dream", "Always dream (soft glow)"],
+      ["teal_orange", "Always teal and orange"], ["bleach", "Always bleach bypass"], ["pastel", "Always pastel"]] },
   film_look_on: { key: "film_look_on", label: "Where an “Always” look goes", type: "select", options: [["broll", "Cards and B-roll only"], ["all", "The whole video"]] },
   effects: { key: "effects", label: "Effects chosen by the AI from the story", type: "select", help: "overlays, camera moves, transitions, rewind, titles",
     options: [["off", "Off"], ["subtle", "Subtle"], ["medium", "Medium"], ["strong", "Strong"]] },
   // sound and captions
-  audio_mode: { key: "audio_mode", label: "Movie sound", type: "select", options: [["duck", "Dips under the voice"], ["fixed", "Fixed low level"]] },
+  movie_audio: { key: "movie_audio", label: "Movie audio", type: "select", help: "Dialogue only requires ./recap setup dialogue",
+    options: [["original", "Original mix"], ["dialogue", "Dialogue only (local)"], ["mute", "Mute movie audio"]] },
+  audio_mode: { key: "audio_mode", label: "Movie audio level", type: "select", options: [["duck", "Dips under the voice"], ["fixed", "Fixed low level"]] },
   duck_volume: { key: "duck_volume", label: "Movie level when nobody narrates", type: "number", step: 0.05, min: 0, max: 1 },
   bg_volume: { key: "bg_volume", label: "Fixed level under the voice", type: "number", step: 0.05, min: 0, max: 1 },
   align_narration: { key: "align_narration", label: "Start the voice in a dialogue gap", type: "bool" },
@@ -43,7 +48,9 @@ export const FIELDS: Record<string, Field> = {
     options: [["story", "Story recap: retell the film"], ["review", "Review: opinion and analysis, short clips"]] },
   segments: { key: "segments", label: "Clips in the recap", type: "number", step: 1, min: 2, max: 40 },
   target_minutes: { key: "target_minutes", label: "Target length (minutes)", type: "number", step: 0.5, min: 0.5, max: 30 },
-  narration_language: { key: "narration_language", label: "Narration language", type: "text" },
+  narration_language: { key: "narration_language", label: "Narration language", type: "text",
+    help: "Language requested from the Story model",
+    suggestions: ["Burmese", "English", "Spanish", "French", "Hindi", "Indonesian", "Thai", "Japanese", "Korean", "Mandarin Chinese"] },
   chars_per_second: { key: "chars_per_second", label: "Narration speed (characters / second)", type: "number", step: 0.1, min: 5, max: 30, help: "used to fit the text to each clip" },
   use_film_knowledge: { key: "use_film_knowledge", label: "Let the AI fill holes from what it knows about the film", type: "bool" },
   extra_lines: { key: "extra_lines", label: "Add extra story lines (who, why, what was skipped)", type: "bool" },
@@ -57,6 +64,7 @@ export const FIELDS: Record<string, Field> = {
 };
 
 export function FieldInput({ field: f, value, onChange }: { field: Field; value: Value; onChange: (v: Value) => void }) {
+  const listId = useId();
   if (f.type === "select")
     return (
       <select className="input" value={String(value)}
@@ -83,7 +91,13 @@ export function FieldInput({ field: f, value, onChange }: { field: Field; value:
       <input className="input" type="number" step={f.step} min={f.min} max={f.max} value={Number(value)}
         onChange={(e) => onChange(Number(e.target.value))} />
     );
-  return <input className="input" value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />;
+  return (
+    <>
+      <input className="input" list={f.suggestions ? listId : undefined} value={String(value ?? "")}
+        onChange={(e) => onChange(e.target.value)} />
+      {f.suggestions && <datalist id={listId}>{f.suggestions.map((language) => <option key={language} value={language} />)}</datalist>}
+    </>
+  );
 }
 
 export function FieldLabel({ field, children, note }: { field: Field; children: React.ReactNode; note?: React.ReactNode }) {

@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr | None = None
     openai_api_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
+    did_api_key: SecretStr | None = None
     # Free stock video for B-roll (see recapper.services.stock).
     pexels_api_key: SecretStr | None = None
     pixabay_api_key: SecretStr | None = None
@@ -31,6 +32,7 @@ class Settings(BaseSettings):
     recap_data_dir: Path = Path("./data")
     recap_models_dir: Path = Path("./models")
     whisper_cli: str = "whisper-cli"
+    recap_lip_sync_executable: str = ""
 
     @property
     def data_dir(self) -> Path:

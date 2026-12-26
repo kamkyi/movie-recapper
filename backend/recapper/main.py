@@ -3,13 +3,14 @@ import asyncio
 import logging
 import re
 from contextlib import asynccontextmanager
+from importlib.metadata import version
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from recapper.api import look, projects, settings, story, system, ws
+from recapper.api import look, projects, settings, story, studio, system, ws
 from recapper.core import db, secrets
 from recapper.core.config import ROOT
 from recapper.jobs.events import bus
@@ -69,7 +70,7 @@ def create_app() -> FastAPI:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     for h in logging.getLogger().handlers:
         h.addFilter(MaskSecrets())
-    app = FastAPI(title="Movie Recapper", version="1.0.2", lifespan=lifespan)
+    app = FastAPI(title="Movie Recapper", version=version("recapper"), lifespan=lifespan)
 
     @app.middleware("http")
     async def local_only(request: Request, call_next):
@@ -82,6 +83,7 @@ def create_app() -> FastAPI:
     app.include_router(settings.router)
     app.include_router(projects.router)
     app.include_router(story.router)
+    app.include_router(studio.router)
     app.include_router(look.router)
     app.include_router(ws.router)
 

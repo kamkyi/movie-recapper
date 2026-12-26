@@ -10,13 +10,13 @@ export UV_PROJECT_ENVIRONMENT="${RECAP_VENV:-${XDG_CACHE_HOME:-$HOME/.cache}/mov
 export UV_LINK_MODE=copy
 
 # Node packages stay in frontend/node_modules (npm needs them there).
-# This file inside it records which system installed them.
+# This file inside it records the platform and the dependency files used for the install.
 NODE_MARK="frontend/node_modules/.installed-for"
 NODE_SYSTEM="$(uname -s)-$(uname -m)"
-node_modules_ok() { [ -d frontend/node_modules ] && [ "$(cat "$NODE_MARK" 2>/dev/null)" = "$NODE_SYSTEM" ]; }
+node_marker() { printf '%s\n' "$NODE_SYSTEM"; cksum frontend/package.json frontend/package-lock.json; }
+node_modules_ok() { [ -f "$NODE_MARK" ] && [ "$(cat "$NODE_MARK")" = "$(node_marker)" ]; }
 install_node_modules() {  # install_node_modules [npm options]
-  rm -rf frontend/node_modules
-  ( cd frontend && npm install --no-fund --no-audit "$@" ) && echo "$NODE_SYSTEM" > "$NODE_MARK"
+  ( cd frontend && npm ci --no-fund --no-audit "$@" ) && node_marker > "$NODE_MARK"
 }
 
 # ---------------------------------------------------------------- tools
@@ -41,6 +41,7 @@ ensure_ffmpeg() {
   command -v ffprobe >/dev/null || die "ffmpeg installed but ffprobe is missing"
 }
 ensure_uv() {
+  command -v uv >/dev/null && return
   export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
   command -v uv >/dev/null && return
   command -v curl >/dev/null || sys_install curl

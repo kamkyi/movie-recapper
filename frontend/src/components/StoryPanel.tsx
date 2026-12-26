@@ -268,8 +268,8 @@ export default function StoryPanel({ slug, version, onChanged }: { slug: string;
         )}
       </section>
 
-      {lines.length > 0 && (
-        <ExtrasEditor slug={slug} extras={d.extras} clips={lines.length} stock={d.stock} effects={d.effects}
+      {(d.clips.length > 0 || lines.length > 0) && (
+        <ExtrasEditor slug={slug} extras={d.extras} clips={d.clips.length || lines.length} narrated={lines.length} stock={d.stock} effects={d.effects}
           onSaved={(extras) => { setD({ ...d, extras }); onChanged(); }} />
       )}
 

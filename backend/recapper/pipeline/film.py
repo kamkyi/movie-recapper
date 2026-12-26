@@ -5,6 +5,7 @@ Overlays are short seamless loops on black, drawn by this module and kept in dat
 files in that folder to use them by name: .mp4 / .mov on a black background, or .gif with transparency."""
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 
 from recapper.core.config import get_settings
@@ -18,6 +19,9 @@ LOOKS = {       # name -> when the AI should pick it
     "cold": "blue and pale: fear, loneliness, loss, danger",
     "warm": "golden: love, family, hope, home",
     "dream": "soft glow: a dream, imagination, a wish",
+    "teal_orange": "cool shadows and amber highlights: energetic or cinematic scenes",
+    "bleach": "desaturated contrast: gritty realism or confrontation",
+    "pastel": "soft contrast and muted color: calm or reflective scenes",
 }
 GRAINY = ("cinema", "old", "noir")
 BUILTIN = ("light_leak", "bokeh", "dust", "embers", "rain", "snow")
@@ -26,12 +30,16 @@ MOTIONS = {
     "push_in": "slow zoom in: tension grows, a realisation, a close look at someone",
     "pull_out": "slow zoom out: loneliness, an ending, the bigger picture",
     "shake": "a short shake at the start: a hit, an explosion, a shock",
+    "pan_left": "slow pan toward the left side of the shot",
+    "pan_right": "slow pan toward the right side of the shot",
+    "tilt_up": "slow tilt toward the top of the shot",
 }
 ENTERS = {
     "cut": "plain cut: the normal choice",
     "fade": "from black: time passes, a new chapter, after a death",
     "flash": "white flash: a sudden discovery, a photo, a memory strikes",
     "glitch": "broken picture for a moment: a lie, confusion, technology, danger",
+    "blue_fade": "a quick fade from deep blue: a new mood or location",
     "rewind": "the scene runs backwards for a second, then plays: 'but how did it begin?', going back in time",
 }
 REWIND = 0.8        # seconds the rewind adds before a clip (twice as much film, at double speed)
@@ -122,15 +130,21 @@ def _make(name: str) -> Path:
     if out.is_file():
         return out
     out.parent.mkdir(exist_ok=True)
-    tmp = out.with_suffix(".partial.mp4")
-    data = b"".join(f.tobytes() for f in _frames(name))
-    r = subprocess.run([*ffmpeg.BASE[:1], *ffmpeg.BASE[2:], "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{SIZE}x{SIZE}",
-                        "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", str(tmp)],
-                       input=data, capture_output=True)
-    if r.returncode != 0:
-        tmp.unlink(missing_ok=True)
-        raise ffmpeg.FFmpegError(f"overlay {name}: {r.stderr.decode(errors='replace')[-300:]}")
-    tmp.replace(out)
+    with tempfile.TemporaryDirectory(dir=out.parent) as scratch:
+        tmp = Path(scratch) / "overlay.mp4"
+        cmd = [*ffmpeg.BASE[:1], *ffmpeg.BASE[2:], "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{SIZE}x{SIZE}",
+               "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", str(tmp)]
+        with tempfile.TemporaryFile() as errors, subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=errors) as proc:
+            try:
+                with proc.stdin as stream:
+                    for frame in _frames(name):
+                        stream.write(frame.tobytes())
+            except BrokenPipeError:
+                pass
+            if proc.wait() != 0:
+                errors.seek(0)
+                raise ffmpeg.FFmpegError(f"overlay {name}: {errors.read().decode(errors='replace')[-300:]}")
+        tmp.replace(out)
     return out
 
 
@@ -191,6 +205,15 @@ def motion_filter(motion: str, w: int, h: int, length: float) -> str:
         ow, oh, a = w + w // 40 * 2, h + h // 40 * 2, min(w, h) / 50
         return (f",scale={ow}:{oh},crop={w}:{h}:x='(iw-ow)/2+{a:.1f}*exp(-3*t)*sin(t*61)'"
                 f":y='(ih-oh)/2+{a:.1f}*exp(-3*t)*sin(t*47+1)'")
+    if motion in ("pan_left", "pan_right", "tilt_up"):
+        ow, oh = round(w * 0.55) * 2, round(h * 0.55) * 2
+        progress = f"clip(t/{max(length, 0.1):.3f},0,1)"
+        x, y = "(iw-ow)/2", "(ih-oh)/2"
+        if motion == "tilt_up":
+            y = f"(ih-oh)*(1-{progress})"
+        else:
+            x = f"(iw-ow)*({progress})" if motion == "pan_right" else f"(iw-ow)*(1-{progress})"
+        return f",scale={ow}:{oh},crop={w}:{h}:x='{x}':y='{y}'"
     return ""
 
 
@@ -199,6 +222,7 @@ def enter_filter(enter: str) -> str:
     return {"fade": ",fade=t=in:d=0.5",
             "flash": ",fade=t=in:d=0.28:color=white",
             "glitch": ",format=gbrp,rgbashift=rh=22:bh=-22:gv=6:enable='lt(t,0.45)*lt(mod(t,0.15),0.09)',format=yuv420p",
+            "blue_fade": ",fade=t=in:d=0.45:color=0x162b49",
             }.get(enter, "")
 
 
@@ -245,4 +269,11 @@ def look_graph(look: str, src: str, dst: str, idx: int, w: int, h: int) -> str:
         r = max(4, round(min(w, h) / 60))
         return (f"{src}eq=saturation=0.9,format=gbrp,split[da{idx}][db{idx}];[db{idx}]gblur=sigma={r}[dc{idx}];"
                 f"[da{idx}][dc{idx}]blend=all_mode=screen:all_opacity=0.45,format=yuv420p{dst}")
+    grades = {
+        "teal_orange": "eq=contrast=1.08:saturation=1.05,colorbalance=rs=-0.12:gs=0.06:bs=0.08:rh=0.10:gh=0.03:bh=-0.10",
+        "bleach": "eq=contrast=1.24:saturation=0.46:brightness=0.025",
+        "pastel": "eq=contrast=0.90:saturation=0.76:brightness=0.035,colorbalance=rh=0.04:bh=0.03",
+    }
+    if look in grades:
+        return f"{src}{grades[look]}{dst}"
     return f"{src}null{dst}"

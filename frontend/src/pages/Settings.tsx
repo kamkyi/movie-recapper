@@ -1,31 +1,59 @@
 import { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { api, type AiTask, type FaceStatus, type KeyInfo, type LlmStatus, type SettingsView } from "../api/client";
 import { FIELDS, FieldInput, FieldLabel, type Value } from "../components/settingsFields";
 
 type Test = Awaited<ReturnType<typeof api.testLlm>>;
 
-const CATS: { id: string; title: string; blurb: string }[] = [
-  { id: "story", title: "Story", blurb: "Planning the recap and writing / rewriting the narration." },
-  { id: "scenes", title: "Scenes", blurb: "Finding scene cuts, describing scenes, and face tracking." },
-  { id: "voice", title: "Voice", blurb: "The narrator's voice." },
-  { id: "transcription", title: "Transcription", blurb: "Turning the film's dialogue into subtitles." },
-  { id: "sound", title: "Sound & captions", blurb: "How the movie sound and the narration are mixed." },
-  { id: "video", title: "Video", blurb: "Render quality and encoder. Shape, crop, logo and text stay in each project's Look tab." },
-  { id: "keys", title: "AI keys & models", blurb: "API keys and which model each provider uses." },
+const SECTIONS = [
+  { id: "story", title: "Story & narration", blurb: "Choose the writing model and set the narration language, length and format." },
+  { id: "voice", title: "Voice", blurb: "Choose the engine that reads the narration and adjust how it sounds." },
+  { id: "transcription", title: "Transcription", blurb: "Choose how the film’s dialogue is turned into subtitles." },
+  { id: "scenes", title: "Scenes & tracking", blurb: "Set how scene cuts, visual descriptions and face tracking are handled." },
+  { id: "sound", title: "Sound & captions", blurb: "Set the default audio mix and caption style." },
+  { id: "video", title: "Video", blurb: "Set default render quality and effects. Each project’s Look tab holds its crop and branding controls." },
+  { id: "keys", title: "AI keys & models", blurb: "Manage provider keys, model choices and stock video connections." },
 ];
+const ADVANCED = new Set([
+  "chars_per_second", "use_film_knowledge", "extra_share", "rate", "pitch", "fx", "scene_threshold",
+  "bg_volume", "duck_volume", "align_narration", "tail", "caption_font", "encoder", "gap_fill", "film_look_on",
+]);
+const EXTRA_SEARCH: Record<string, string> = {
+  story: "AI writing model Gemini Claude OpenAI Ollama algorithm",
+  voice: "edge-tts Microsoft Gemini narrator",
+  transcription: "Whisper transcription engine",
+  scenes: "Ollama vision MediaPipe face GPU CPU",
+  keys: "Gemini Claude OpenAI Ollama D-ID Lip Sync Pexels Pixabay B-roll API key",
+};
 
 export default function Settings() {
   const [s, setS] = useState<SettingsView | null>(null);
-  const [cat, setCat] = useState("story");
+  const [params, setParams] = useSearchParams();
+  const current = SECTIONS.find((section) => section.id === params.get("section")) ?? SECTIONS[0];
+  const cat = current.id;
+  const [search, setSearch] = useState("");
+  const [draft, setDraft] = useState<Record<string, Value>>({});
   const [test, setTest] = useState<Test | null>(null);
   const [testing, setTesting] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   const apply = (v: SettingsView) => setS(v);
   useEffect(() => {
-    api.settings().then(apply);
-  }, []);
+    let active = true;
+    api.settings().then((v) => { if (active) apply(v); })
+      .catch((e: Error) => { if (active) setLoadError(e.message); });
+    return () => { active = false; };
+  }, [attempt]);
 
-  if (!s) return <div className="text-sm text-zinc-500">Loading… (the first time this also measures face detection on CPU and GPU)</div>;
+  if (!s) return (
+    <div className="space-y-3">
+      <h1 className="text-2xl font-semibold">Settings</h1>
+      {loadError ? <><p role="alert" className="text-sm text-red-300">{loadError}</p>
+        <button className="btn-ghost" onClick={() => { setLoadError(""); setAttempt((n) => n + 1); }}>Try again</button></>
+        : <p role="status" className="text-sm text-zinc-400">Loading settings…</p>}
+    </div>
+  );
   const { llm, keys, backend } = s;
 
   const runTest = async (provider?: string) => {
@@ -33,27 +61,61 @@ export default function Settings() {
     setTest(null);
     try {
       setTest(await api.testLlm(provider));
+    } catch (e) {
+      setTest({ ok: false, error: (e as Error).message });
     } finally {
       setTesting(false);
     }
   };
-  const current = CATS.find((c) => c.id === cat)!;
+  const query = search.trim().toLowerCase();
+  const results = query ? SECTIONS.flatMap((section) => {
+    const fields = (s.categories[section.id] ?? []).filter((key) => {
+      const field = FIELDS[key];
+      return field && `${field.label} ${field.help ?? ""}`.toLowerCase().includes(query);
+    });
+    const haystack = `${section.title} ${section.blurb} ${EXTRA_SEARCH[section.id] ?? ""}`.toLowerCase();
+    return fields.length || haystack.includes(query) ? [{ section, fields }] : [];
+  }) : [];
 
   return (
-    <div className="max-w-5xl">
-      <h1 className="mb-4 text-xl font-semibold">Settings</h1>
-      <div className="flex flex-col gap-6 md:flex-row">
-        <nav className="flex shrink-0 flex-row flex-wrap gap-1 md:w-48 md:flex-col">
-          {CATS.map((c) => (
-            <button key={c.id} onClick={() => setCat(c.id)}
-              className={`rounded px-3 py-2 text-left text-sm ${cat === c.id ? "bg-zinc-800 text-white" : "text-zinc-400 hover:bg-zinc-900"}`}>
-              {c.title}
+    <div className="mx-auto max-w-6xl">
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-2xl font-semibold">Settings</h1>
+        <div className="flex min-w-0 gap-2">
+          <input className="input w-56 min-w-0" type="search" aria-label="Search settings" placeholder="Search settings"
+            value={search} onChange={(e) => setSearch(e.target.value)} />
+          {search && <button className="btn-ghost" onClick={() => setSearch("")}>Clear</button>}
+        </div>
+      </header>
+      {query ? (
+        <section aria-label="Search results" className="space-y-2">
+          {results.length ? results.map(({ section, fields }) => (
+            <button key={section.id} className="card block w-full text-left hover:border-zinc-600" onClick={() => {
+              setSearch("");
+              setParams({ section: section.id, ...(fields.some((key) => ADVANCED.has(key)) ? { advanced: "1" } : {}) });
+            }}>
+              <span className="block font-medium">{section.title}</span>
+              <span className="text-sm text-zinc-400">{fields.map((key) => FIELDS[key].label).join(" · ") || section.blurb}</span>
             </button>
+          )) : <p role="status" className="text-sm text-zinc-400">No settings match “{search}”.</p>}
+        </section>
+      ) : (
+      <div className="grid gap-8 md:grid-cols-[13rem_minmax(0,1fr)]">
+        <nav aria-label="Settings sections" className="flex flex-wrap content-start gap-1 self-start rounded-xl border border-zinc-800 bg-zinc-900/60 p-1.5 md:flex-col">
+          {SECTIONS.map((section) => (
+            <Link key={section.id} to={`?section=${section.id}`} aria-current={cat === section.id ? "page" : undefined}
+              className={`block rounded-lg px-3 py-2 text-sm ${cat === section.id ? "bg-indigo-500/15 font-medium text-indigo-100" : "text-zinc-400 hover:bg-zinc-800"}`}>
+              {section.title}
+              {(s.categories[section.id] ?? []).some((key) => key in draft) && <span className="ml-2 text-xs text-amber-300">Unsaved</span>}
+            </Link>
           ))}
         </nav>
 
         <div className="min-w-0 flex-1 space-y-4">
-          <p className="text-sm text-zinc-400">{current.blurb}</p>
+          <div>
+            <h2 className="text-xl font-semibold">{current.title}</h2>
+            <p className="mt-1 text-sm text-zinc-400">{current.blurb}</p>
+          </div>
 
           {cat === "story" && (
             <section className="card space-y-3 text-sm">
@@ -81,16 +143,15 @@ export default function Settings() {
 
           {cat === "voice" && (
             <section className="card space-y-1 text-sm">
-              <div className="h2">Voice engine</div>
-              <div className="text-zinc-300">edge-tts: Microsoft voices, online, free. Burmese voices: Thiha and Nilar. Every line has the same tone.</div>
-              <div className="text-zinc-300">Gemini: reads with feeling. The AI picks the narrator and a tone for each line from the story. Your narration text is sent to Google, and it uses your Gemini key.</div>
+              <div className="h2">Voice services</div>
+              <p className="text-zinc-300">Microsoft edge-tts provides the Burmese voices Thiha and Nilar. Gemini uses your Google API key and can vary the tone for each line.</p>
             </section>
           )}
 
           {cat === "transcription" && (
             <section className="card space-y-3 text-sm">
               <div className="h2">Engine</div>
-              <select className="input" value={s.transcribe_engine}
+              <select className="input" aria-label="Transcription engine" value={s.transcribe_engine}
                 onChange={async (e) => apply(await api.saveSettings({ transcribe_engine: e.target.value }))}>
                 <option value="auto">Auto (best for this computer's hardware)</option>
                 {s.engines.map((en) => (
@@ -104,9 +165,12 @@ export default function Settings() {
 
           {cat === "keys" && (
             <section className="card space-y-4 text-sm">
-              <p className="text-zinc-400">
-                Keys are shared by every category. Which AI each job uses is chosen in <b>Story</b> and <b>Scenes</b>.
-              </p>
+              <p className="text-zinc-400">Choose which providers to use in <Link to="?section=story" className="underline">Story &amp; narration</Link>
+                {" and "}<Link to="?section=scenes" className="underline">Scenes &amp; tracking</Link>.</p>
+              <div className="space-y-2">
+                <div className="h2">Lip Sync Studio</div>
+                <KeyRow provider={{ name: "did", title: "D-ID (cloud)" }} info={keys.did} onChange={apply} />
+              </div>
               <div className="space-y-2">
                 {llm.providers.map((p) =>
                   p.name === "ollama" ? (
@@ -149,9 +213,11 @@ export default function Settings() {
             </section>
           )}
 
-          {s.categories[cat] && <DefaultsCard keys={s.categories[cat]} s={s} onChange={apply} />}
+          {s.categories[cat] && <DefaultsCard key={`${cat}-${params.get("advanced") ?? ""}`} keys={s.categories[cat]}
+            s={s} onChange={apply} draft={draft} setDraft={setDraft} showAdvanced={params.get("advanced") === "1"} />}
         </div>
       </div>
+      )}
     </div>
   );
 }
@@ -173,7 +239,8 @@ function AiPicker({ task, llm, onChange, autoLabel }: {
   const provider = llm.providers.find((p) => p.name === task.active);
   return (
     <div className="space-y-2">
-      <select className="input" value={task.choice} onChange={(e) => choose(e.target.value)}>
+      <select className="input w-full sm:w-auto" aria-label={task.task === "story" ? "Story provider" : "Scene vision provider"}
+        value={task.choice} onChange={(e) => choose(e.target.value)}>
         <option value="auto">{autoLabel}</option>
         {task.options.map((o) => (
           <option key={o.name} value={o.name}>
@@ -190,7 +257,7 @@ function AiPicker({ task, llm, onChange, autoLabel }: {
         )}
         {task.chain.length > 1 && <span className="text-xs text-zinc-500"> · if it fails: {task.chain.slice(1).join(" → ")}</span>}
       </div>
-      {provider && provider.name !== "ollama" && task.task === "story" && (
+      {provider && task.task === "story" && (
         <div className="text-xs text-zinc-400">Model: <ModelPicker provider={provider} onChange={onChange} /></div>
       )}
       {error && <div className="text-xs text-red-400">{error}</div>}
@@ -222,7 +289,7 @@ function OllamaVision({ task, onChange }: { task: AiTask; onChange: (s: Settings
     <div className="rounded border border-zinc-800 px-3 py-2">
       <div className="text-xs text-zinc-400">Local vision model (Ollama, uses this computer's GPU)</div>
       {running ? (
-        <select className="input mt-1" value={choice}
+        <select className="input mt-1" aria-label="Ollama vision model" value={choice}
           onChange={async (e) => onChange(await api.saveSettings({ ai_scenes_ollama_model: e.target.value }))}>
           <option value="auto">Auto ({task.ollama_model || "none installed"})</option>
           {choice !== "auto" && !list.includes(choice) && <option value={choice}>{choice}</option>}
@@ -245,7 +312,7 @@ function FaceCard({ face, onChange }: { face: FaceStatus; onChange: (s: Settings
   return (
     <section className="card space-y-2 text-sm">
       <div className="h2">Face tracking (MediaPipe)</div>
-      <select className="input" value={face.choice}
+      <select className="input" aria-label="Face tracking device" value={face.choice}
         onChange={async (e) => onChange(await api.saveSettings({ face_device: e.target.value }))}>
         <option value="auto">Auto (measure CPU and GPU, use the faster)</option>
         <option value="gpu" disabled={!face.gpu_possible}>GPU{face.gpu_possible ? "" : " (not available on macOS)"}</option>
@@ -265,40 +332,68 @@ function FaceCard({ face, onChange }: { face: FaceStatus; onChange: (s: Settings
 }
 
 /** App-wide defaults for one category; every project starts from these. */
-function DefaultsCard({ keys, s, onChange }: { keys: string[]; s: SettingsView; onChange: (v: SettingsView) => void }) {
-  const [draft, setDraft] = useState<Record<string, Value>>({});
+function DefaultsCard({ keys, s, onChange, draft, setDraft, showAdvanced }: {
+  keys: string[]; s: SettingsView; onChange: (v: SettingsView) => void;
+  draft: Record<string, Value>; setDraft: React.Dispatch<React.SetStateAction<Record<string, Value>>>;
+  showAdvanced: boolean;
+}) {
   const [msg, setMsg] = useState("");
+  const [saving, setSaving] = useState(false);
   const fields = keys.map((k) => FIELDS[k]).filter(Boolean);
   if (!fields.length) return null;
   const value = (k: string) => (k in draft ? draft[k] : s.defaults[k]) as Value;
+  const changes = Object.fromEntries(keys.filter((k) => k in draft).map((k) => [k, draft[k]]));
+  const clear = (keys: string[]) => setDraft((previous) => Object.fromEntries(
+    Object.entries(previous).filter(([key]) => !keys.includes(key)),
+  ));
   const save = async (changes: Record<string, Value | null>) => {
+    setSaving(true);
+    setMsg("");
     try {
       onChange(await api.saveSettings({ defaults: changes }));
-      setDraft({});
+      clear(Object.keys(changes));
       setMsg("Saved. Projects use these unless they set their own value.");
     } catch (e) {
       setMsg(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
     }
   };
+  const renderField = (field: (typeof fields)[number]) => (
+    <div key={field.key} className="min-w-0 space-y-1">
+      <FieldLabel field={field}>
+        <FieldInput field={field} value={value(field.key)} onChange={(v) => {
+          setMsg("");
+          setDraft((d) => ({ ...d, [field.key]: v }));
+        }} />
+      </FieldLabel>
+      {field.key in s.custom && (
+        <button type="button" className="text-xs text-zinc-400 underline" aria-label={`Reset ${field.label}`}
+          title={`Built-in: ${String(s.builtin[field.key])}`} onClick={() => save({ [field.key]: null })}>Reset</button>
+      )}
+    </div>
+  );
+  const advanced = fields.filter((field) => ADVANCED.has(field.key));
+  const grid = "grid gap-x-6 gap-y-4 sm:grid-cols-2";
   return (
-    <section className="card space-y-3 text-sm">
-      <div className="h2">Defaults for every project</div>
-      <div className="grid gap-x-6 gap-y-3 md:grid-cols-2">
-        {fields.map((f) => (
-          <FieldLabel key={f.key} field={f}
-            note={f.key in s.custom && (
-              <button type="button" className="ml-2 text-zinc-500 underline" title={`Built-in: ${String(s.builtin[f.key])}`}
-                onClick={() => save({ [f.key]: null })}>reset</button>
-            )}>
-            <FieldInput field={f} value={value(f.key)} onChange={(v) => setDraft((d) => ({ ...d, [f.key]: v }))} />
-          </FieldLabel>
-        ))}
-      </div>
-      <div className="flex items-center gap-3">
-        <button className="btn" disabled={!Object.keys(draft).length} onClick={() => save(draft)}>Save defaults</button>
-        {msg && <span className="text-xs text-zinc-400">{msg}</span>}
-      </div>
-    </section>
+    <form className="card text-sm" onSubmit={(e) => { e.preventDefault(); if (Object.keys(changes).length) void save(changes); }}>
+      <fieldset disabled={saving} className="min-w-0 space-y-4">
+        <legend className="h2">Defaults for every project</legend>
+        <div className={grid}>{fields.filter((field) => !ADVANCED.has(field.key)).map(renderField)}</div>
+        {advanced.length > 0 && (
+          <details open={showAdvanced || undefined} className="rounded-md border border-zinc-800 px-3 py-2">
+            <summary className="cursor-pointer text-sm font-medium text-zinc-300">Advanced options</summary>
+            <div className={`${grid} py-3`}>{advanced.map(renderField)}</div>
+          </details>
+        )}
+        <div className="flex flex-wrap items-center gap-3">
+          <button className="btn" disabled={!Object.keys(changes).length}>{saving ? "Saving…" : "Save defaults"}</button>
+          {Object.keys(changes).length > 0 && <button type="button" className="btn-ghost"
+            onClick={() => { clear(keys); setMsg(""); }}>Discard changes</button>}
+          {msg && <span role="status" className="text-xs text-zinc-400">{msg}</span>}
+        </div>
+      </fieldset>
+    </form>
   );
 }
 
@@ -337,6 +432,7 @@ function ModelPicker({ provider, onChange }: { provider: ProviderStatus; onChang
         onMouseDown={load}
         onChange={(e) => choose(e.target.value)}
         title="Which model this provider uses"
+        aria-label={`${provider.title} model`}
       >
         <option value="auto">Auto ({provider.auto_model})</option>
         {choice !== "auto" && !list.includes(choice) && <option value={choice}>{choice}</option>}

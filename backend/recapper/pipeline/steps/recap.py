@@ -20,7 +20,7 @@ from recapper.pipeline.captions import caption_events, myanmar_font, write_ass
 from recapper.pipeline.steps._util import item_changed, list_videos, save_item, save_settings, settings_changed, up_to_date
 from recapper.pipeline.story import parse_ts
 from recapper.pipeline.transcribe import srt
-from recapper.services import ffmpeg
+from recapper.services import dialogue, ffmpeg
 
 KEYS = ("tail", "bg_volume", "duck_volume", "audio_mode", "align_narration", "captions", "caption_font",
         "quality", "encoder", "film_look", "film_look_on", "effects")
@@ -97,8 +97,12 @@ class Recap(Step):
 
         parts_dir = ctx.out("recap_parts")
         broll = ctx.out("broll")
+        movie_audio = ctx.option("movie_audio", "original")
+        dialogue_stamp = dialogue.model_stamp() if movie_audio == "dialogue" else None
         fills = {f.stem: f for f in list_videos(broll) if f.stem.startswith("f")}
         sig = {**o, "encoder": encoder, "source": src_dir.name, "preview": ctx.preview, "fills": sorted(fills)}
+        if movie_audio != "original":
+            sig.update(movie_audio=movie_audio, dialogue_model=dialogue_stamp)
         force = ctx.option("force", False) or settings_changed(parts_dir, sig)
         design = extras.load(ctx.dir)["design"]
         effects = {i: film.clip_design(o["film_look"], o["film_look_on"], o["effects"], design, i)
@@ -124,7 +128,7 @@ class Recap(Step):
             part = parts_dir / f"{nn}.mp4"
             fill = fills.get(f"f{nn}") if i else None
             info = ffmpeg.probe(clip)
-            cdur, has_audio = info["duration"], bool(info["audio"])
+            cdur, has_audio = info["duration"], bool(info["audio"]) and movie_audio != "mute"
             narrated = voice.is_file() and voice.stat().st_size > 0
             if not narrated and has_text:
                 failed.append(f"{nn} (narration/{voice.name} missing: run 'Voice')")
@@ -150,6 +154,13 @@ class Recap(Step):
             w, h = info["video"]["width"], info["video"]["height"]
             more: list[str] = []                    # inputs after the clip and the voice
             n_in = 1 + bool(narrated)
+            movie_input = "[0:a]"
+            if dialogue_stamp is not None and i and has_audio:
+                report((k - 1) / (n + 1), f"{k}/{n} isolating movie dialogue")
+                speech = dialogue.isolate(clip, parts_dir / "dialogue" / f"{nn}.wav", dialogue_stamp)
+                more += ["-i", str(speech)]
+                movie_input = f"[{n_in}:a]"
+                n_in += 1
             norm = f"fps={FPS},scale={w}:{h},setsar=1,format=yuv420p"
             lead = film.REWIND if fx["enter"] == "rewind" and cdur > film.REWIND * 2 + 0.5 else 0.0
             vf, join = f"[0:v]{norm}[c0]", "[c0]"
@@ -197,17 +208,17 @@ class Recap(Step):
             fmt = "aresample=48000,aformat=channel_layouts=stereo"
             film_fmt = fmt + (f",adelay={round(lead * 1000)}:all=1" if lead else "")
             if not narrated:
-                af = f"[0:a]{film_fmt}[a]" if has_audio else "anullsrc=r=48000:cl=stereo[a]"
+                af = f"{movie_input}{film_fmt}[a]" if has_audio else "anullsrc=r=48000:cl=stereo[a]"
                 inputs = ["-i", str(clip)]
             elif not has_audio:
                 af = f"[1:a]{fmt},{delay}apad[a]"
                 inputs = ["-i", str(clip), "-i", str(voice)]
             elif o["audio_mode"] == "fixed":
-                af = (f"[0:a]{film_fmt},volume={o['bg_volume']}[bg];[1:a]{fmt},{delay}anull[vo];"
+                af = (f"{movie_input}{film_fmt},volume={o['bg_volume']}[bg];[1:a]{fmt},{delay}anull[vo];"
                       "[bg][vo]amix=inputs=2:duration=longest:normalize=0[a]")
                 inputs = ["-i", str(clip), "-i", str(voice)]
             else:  # duck
-                af = (f"[0:a]{film_fmt},volume={o['duck_volume']},apad[bg];[1:a]{fmt},{delay}apad,asplit=2[vo1][vo2];"
+                af = (f"{movie_input}{film_fmt},volume={o['duck_volume']},apad[bg];[1:a]{fmt},{delay}apad,asplit=2[vo1][vo2];"
                       "[bg][vo1]sidechaincompress=threshold=0.012:ratio=14:attack=20:release=400[ducked];"
                       "[ducked][vo2]amix=inputs=2:duration=longest:normalize=0[a]")
                 inputs = ["-i", str(clip), "-i", str(voice)]

@@ -173,7 +173,7 @@ export default function Project() {
           </div>
           <div className="mt-0.5 truncate text-xs text-zinc-500" title={p.source_path}>{p.source_path}</div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button className="btn-ghost" disabled={!!running} onClick={() => start(pipes.analyze.map((s) => s.name))}
             title="Audio, subtitles, scenes, story check, clip plan and narration">
             🔍 Scan & analyze
@@ -217,7 +217,7 @@ export default function Project() {
       )}
       {error && <div className="rounded bg-red-950/40 p-2 text-sm text-red-300">{error}</div>}
 
-      <div className="flex gap-1 border-b border-zinc-800">
+      <div className="flex gap-1 overflow-x-auto border-b border-zinc-800">
         {TABS.map(([k, label]) => (
           <button
             key={k}
@@ -264,7 +264,7 @@ export default function Project() {
               <div className="mt-3 mb-4 flex flex-wrap items-end gap-3 text-sm">
                 <label className="flex flex-col gap-1">
                   <span className="text-xs text-zinc-400">Transcription</span>
-                  <select className="input" value={engine} onChange={(e) => setEngine(e.target.value)}>
+                  <select className="input" aria-label="Transcription engine" value={engine} onChange={(e) => setEngine(e.target.value)}>
                     <option value="auto">Auto (by hardware)</option>
                     {engines.map((en) => (
                       <option key={en.name} value={en.name} disabled={!en.available}>
@@ -327,7 +327,7 @@ export default function Project() {
       )}
       {tab === "results" && <ResultsPanel slug={slug} version={version} />}
 
-      {deleting && <DeleteDialog p={p} onClose={() => setDeleting(false)} onDeleted={() => nav("/")} />}
+      {deleting && <DeleteDialog p={p} onClose={() => setDeleting(false)} onDeleted={() => nav("/projects")} />}
     </div>
   );
 }

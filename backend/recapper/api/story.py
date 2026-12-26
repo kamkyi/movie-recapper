@@ -1,15 +1,18 @@
 """Project config, story/plan data, narration editing, results and file serving."""
 from pathlib import Path
+import shutil
+import tempfile
 
 from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
+from starlette.background import BackgroundTask
 
 from recapper.core import db
 from recapper.core.paths import project_dir
 from recapper.llm import registry
-from recapper.pipeline import extras, film, voice
+from recapper.pipeline import extras, film, options, voice
 from recapper.pipeline.base import get_step
 from recapper.pipeline.options import DEFAULTS, GLOBAL_KEYS, effective_defaults
 from recapper.pipeline.steps import ANALYZE_PIPELINE, FULL_PIPELINE, PREVIEW_PIPELINE, RECAP_PIPELINE
@@ -20,7 +23,7 @@ from recapper.pipeline.story import (
     PLAN_FILE, SCENE_NOTES_FILE, archive, load_json, parse_ts, save_json, transcript_quality,
 )
 from recapper.pipeline.transcribe import srt
-from recapper.services import stock
+from recapper.services import ffmpeg, stock
 
 router = APIRouter(prefix="/api", tags=["story"])
 
@@ -30,6 +33,55 @@ def _project(slug: str) -> db.Project:
     if not p:
         raise HTTPException(404, f"No project '{slug}'")
     return p
+
+
+class ScenePreviewIn(BaseModel):
+    clip: int
+    design: dict
+
+
+@router.post("/projects/{slug}/scene-preview")
+async def scene_preview(slug: str, body: ScenePreviewIn):
+    project = _project(slug)
+    clips = project.config.get("clips") or []
+    if not 1 <= body.clip <= len(clips):
+        raise HTTPException(404, "Clip not found")
+    source = clips[body.clip - 1]
+    start, end = parse_ts(source["start"]), parse_ts(source["end"])
+    length = max(0.2, min(3.0, end - start))
+    design = film.clean_design(body.design)
+    width, height = options.out_size(project.config.get("ratio", "9:16"), 360)
+    work = Path(tempfile.mkdtemp(prefix="scene-"))
+
+    def render():
+        args = ["-ss", f"{start:.3f}", "-t", f"{length:.3f}", "-i", project.source_path]
+        norm = (f"fps={film.FPS},scale={width}:{height}:force_original_aspect_ratio=increase,"
+                f"crop={width}:{height},setsar=1,format=yuv420p")
+        base = f"[0:v]{norm}"
+        cur = "[move]"
+        graph = base + film.motion_filter(design["motion"], width, height, length) + cur
+        overlay = film.overlay(design["overlay"])
+        i = 1
+        if overlay:
+            name, path = overlay
+            args.extend(film.overlay_args(path))
+            graph += ";" + film.overlay_graph(cur, "[overlay]", i, path, film.STRENGTH.get(name, 0.7), width, height)
+            cur, i = "[overlay]", i + 1
+        args.extend(film.look_args(design["look"]))
+        graph += ";" + film.look_graph(design["look"], cur, "[look]", i, width, height)
+        graph += ";[look]null" + film.enter_filter(design["enter"]) + "[v]"
+        output = work / "preview.mp4"
+        ffmpeg.run_quiet([*args, "-filter_complex_threads", "1", "-filter_complex", graph, "-map", "[v]", "-an",
+                          "-t", f"{length:.3f}", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                          "-movflags", "+faststart", str(output)])
+        return output
+
+    try:
+        output = await run_in_threadpool(render)
+    except Exception as exc:
+        shutil.rmtree(work, ignore_errors=True)
+        raise HTTPException(422, str(exc)) from exc
+    return FileResponse(output, media_type="video/mp4", background=BackgroundTask(shutil.rmtree, work, ignore_errors=True))
 
 
 @router.get("/pipelines")
@@ -179,23 +231,25 @@ async def put_narration(slug: str, body: NarrationIn) -> dict:
 
 
 class ExtrasIn(BaseModel):
-    items: list[dict]
+    items: list[dict] | None = None
     design: dict[str, dict] | None = None      # clip number -> effects
 
 
 @router.put("/projects/{slug}/extras")
 async def put_extras(slug: str, body: ExtrasIn) -> dict:
     """Save edited extra story lines. Voice and pictures of changed lines are remade on the next run."""
-    _project(slug)
+    project = _project(slug)
     root = project_dir(slug)
     text = root / "narration.txt"
     clips = len(read_lines(text)) if text.is_file() else 0
-    items, dropped = extras.clean_items(body.items, clips)
-    if dropped:
-        raise HTTPException(400, "Every extra line needs text and a clip to follow")
-    data = {**extras.load(root), "items": items}
+    data = extras.load(root)
+    if body.items is not None:
+        items, dropped = extras.clean_items(body.items, clips)
+        if dropped:
+            raise HTTPException(400, "Every extra line needs text and a clip to follow")
+        data["items"] = items
     if body.design is not None:
-        data["design"] = extras.clean_designs(body.design, clips)
+        data["design"] = extras.clean_designs(body.design, len(project.config.get("clips") or []) or clips)
     extras.save(root, data)
     return data
 

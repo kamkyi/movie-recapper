@@ -21,11 +21,15 @@ class OllamaProvider:
     name = "ollama"
     title = "Ollama (local)"
 
-    def __init__(self, model: str | None = None, vision_only: bool = False):
+    def __init__(self, model: str | None = None, vision_only: bool = False, thinking: bool | None = None,
+                 context_tokens: int | None = None, keep_alive: int | None = None):
         """model: use this model instead of the Settings/.env one (scenes use a local vision model).
         vision_only: this instance is for pictures; it can look only if a vision model was found."""
         self._model = model
         self._vision_only = vision_only
+        self._thinking = thinking
+        self._context_tokens = context_tokens
+        self._keep_alive = keep_alive
 
     def _host(self) -> str:
         return get_settings().ollama_host.rstrip("/")
@@ -69,8 +73,14 @@ class OllamaProvider:
         }
         if json_schema:
             body["format"] = json_schema
+        if self._thinking is not None:
+            body["think"] = self._thinking
+        if self._context_tokens is not None:
+            body["options"]["num_ctx"] = self._context_tokens
         global _pictures
-        if images:
+        if self._keep_alive is not None:
+            body["keep_alive"] = self._keep_alive
+        elif images:
             _pictures += len(images)
             if _pictures >= UNLOAD_EVERY:
                 body["keep_alive"] = 0

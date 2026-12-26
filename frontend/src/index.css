@@ -17,3 +17,139 @@
     @apply mb-3 text-sm font-semibold uppercase tracking-wide text-zinc-400;
   }
 }
+
+.workspace-home {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-height: 100svh;
+  padding: clamp(1.5rem, 5vw, 4.5rem);
+  gap: 2.75rem;
+  background:
+    radial-gradient(ellipse at 100% 100%, #084d56 0%, transparent 59%),
+    radial-gradient(ellipse at 78% 10%, #30275a 0%, transparent 61%),
+    linear-gradient(135deg, #151a33, #101327 62%, #102c39);
+}
+
+.workspace-heading, .workspace-apps {
+  width: min(100%, 70rem);
+  margin-inline: auto;
+}
+
+.workspace-heading h1 {
+  font-size: clamp(2.25rem, 5vw, 4.25rem);
+  font-weight: 650;
+  letter-spacing: -0.06em;
+  line-height: 1;
+}
+
+.workspace-apps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 12rem));
+  align-content: start;
+  gap: clamp(0.5rem, 3vw, 2.25rem);
+}
+
+.workspace-app {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 0.4rem;
+  padding: 1rem 0.625rem;
+  border: 1px solid transparent;
+  border-radius: 1.5rem;
+  text-align: center;
+  transition: background-color 150ms, border-color 150ms;
+}
+
+.workspace-app:hover, .workspace-app:focus-visible {
+  border-color: #ffffff29;
+  background: #ffffff12;
+}
+
+.app-icon {
+  display: grid;
+  place-items: center;
+  width: 5.5rem;
+  aspect-ratio: 1;
+  margin-bottom: 0.45rem;
+  border: 1px solid #ffffff40;
+  border-radius: 1.45rem;
+  box-shadow: inset 0 1px #ffffff4d, 0 0.65rem 1.3rem #08081254;
+  color: white;
+}
+
+.app-icon--recap { background: linear-gradient(145deg, #b5a3ff, #7549f0 54%, #4321ad); }
+.app-icon--subtitles { background: linear-gradient(145deg, #85e9da, #098c90 54%, #01576c); }
+.app-icon--portrait { background: linear-gradient(145deg, #fac295, #da6980 54%, #933c69); }
+
+.app-portrait {
+  display: grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 2.35rem;
+  border: 2px solid white;
+  border-radius: 45%;
+}
+
+.app-portrait::after {
+  content: "";
+  width: 0.65rem;
+  height: 0.35rem;
+  margin-top: 0.65rem;
+  border: 1.5px solid white;
+  border-radius: 50%;
+}
+
+.app-play {
+  border: 2px solid #fff;
+  border-radius: 0.65rem;
+  width: 2.6rem;
+  height: 1.9rem;
+  display: grid;
+  place-items: center;
+}
+
+.app-play::after {
+  content: "";
+  margin-left: 0.15rem;
+  border-block: 0.36rem solid transparent;
+  border-left: 0.6rem solid white;
+}
+
+.app-captions {
+  border: 2px solid #fff;
+  border-radius: 0.47rem;
+  padding: 0 0.32rem;
+  font-weight: 800;
+  letter-spacing: -0.07em;
+}
+
+.workspace-app-name { font-weight: 650; }
+.workspace-app-description { color: #c1c2d4; font-size: 0.8rem; line-height: 1.4; }
+
+.workspace-dock {
+  display: flex;
+  justify-self: center;
+  gap: 0.4rem;
+  padding: 0.45rem;
+  border: 1px solid #ffffff29;
+  border-radius: 1.25rem;
+  background: #cedaff1c;
+  box-shadow: 0 0.6rem 2rem #08081238;
+}
+
+.workspace-dock a {
+  display: flex;
+  gap: 0.55rem;
+  align-items: center;
+  border-radius: 0.85rem;
+  padding: 0.55rem 0.85rem;
+  font-size: 0.875rem;
+}
+
+.workspace-dock a:hover, .workspace-dock a:focus-visible { background: #ffffff24; }
+.workspace-dock a span { font-size: 1.1rem; line-height: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-app { transition: none; }
+}

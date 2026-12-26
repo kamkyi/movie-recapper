@@ -2,7 +2,7 @@
 
 **Turn a feature film into a short, vertical, Burmese-narrated recap video, on your own computer.**
 
-Movie Recapper is a local web dashboard. It transcribes a film and finds its scenes. An LLM checks the story, plans the clips, writes the narration, explains what viewers would miss and designs the effects, and a Burmese voice reads it. The app then crops each clip to 9:16 with face tracking, adds your logo and copyright text, and exports a finished MP4.
+The local **Media workspace** opens to a tablet-style app launcher. Use **Movie Recapper** for narrated film recaps, **Subtitle Editor** to edit SRT files in your browser, or **Lip Sync Studio** to make a talking video from a photo and dialogue.
 The video work runs on your machine with native GPU acceleration: Metal and VideoToolbox on macOS, CUDA and NVENC on Ubuntu. Your API keys stay in the system keychain.
 
 ---
@@ -96,20 +96,37 @@ When the server is ready, the Terminal shows the address and port:
   ==================================================
 ```
 
-Press `Ctrl+C` to stop it. If the app is already running, `./recap.sh` shows the same address and opens the browser. If port 8765 is used by another program, it picks the next free port and shows that one. To choose a port yourself, set `RECAP_PORT` in `.env`.
+Press `Ctrl+C` to stop a foreground run. If the app is already running, `./recap.sh` shows its address and opens the browser when it is ready. If port 8765 is used by another program, Recapper picks a nearby free port. To choose a port yourself, set `RECAP_PORT` in `.env`.
+
+### Compose-style commands
+
+`./recap` and `bash recap.sh` accept the same commands. To type `recap` from any directory, add an alias such as `alias recap='bash /path/to/movie-recapper/recap.sh'` to your shell configuration.
 
 | Command | Purpose |
 |---|---|
-| `./recap.sh` | Start and open the browser |
-| `./recap.sh --no-open` | Start without opening the browser |
-| `./recap.sh --check` | Print hardware, encoders and models found, then exit |
-| `./build.sh` | Install or update everything and download missing models, keeping what works (see below) |
-| `./build-no-cache.sh` | Clean rebuild from scratch, for when something is broken (see below) |
+| `./recap` or `./recap up` | Start in the foreground and open the browser |
+| `./recap up -d` or `./recap start` | Start in the background without opening a browser |
+| `./recap up --no-open` | Start in the foreground without opening the browser |
+| `./recap build` | Build the backend and frontend and pull missing models |
+| `./recap build --no-cache` | Clean rebuild of the backend, frontend, and enabled models |
+| `./recap build frontend` | Build only the frontend. `backend` and `models` are also valid stages |
+| `./recap pull` | Pull missing models enabled in `models.json` |
+| `./recap setup lip-sync` | Set up and verify the offline portrait renderer |
+| `./recap setup dialogue` | Set up local Bandit dialogue isolation |
+| `./recap ps` | Show the dashboard URL and the status of the app and Ollama |
+| `./recap logs -f` | Follow the dashboard log. Use `./recap logs ollama` for Ollama started by Recapper |
+| `./recap stop` or `./recap down` | Stop the stack. External Ollama services continue running |
+| `./recap restart` | Stop the stack and start it again in the background |
+| `./recap --check` | Print hardware, encoders and models found, then exit |
 | `GEMINI_API_KEY= ./recap.sh` | Start with a key from your shell switched off (useful for testing without spending credit) |
+
+These commands manage the native FastAPI and optional Ollama services. Native execution keeps VideoToolbox and Metal available on macOS, and CUDA and NVENC available on supported Ubuntu machines. The repository's `compose.yaml` belongs to an earlier RecapForge stack.
+
+On a fresh machine, run `./recap build` in a terminal before starting in the background so the package manager can prompt if needed. Dashboard and Ollama logs live in `data/logs/`.
 
 **First run checklist**
 1. **Settings**: paste at least one API key (Claude, OpenAI or Gemini), or leave them empty to use *Algorithm only*.
-2. **Projects**: use **+ New project** to add a short test clip.
+2. Open **Movie Recapper** from Home and use **New project** to add a short test clip.
 3. Click **Scan & analyze**, review the **Story** tab, set the **Look** tab, then click **Recap now** and **Export**.
 
 ---
@@ -133,11 +150,11 @@ Installed packages contain programs built for one system, so a Mac's packages do
 
 **Two build commands, three stages**
 
-Like `docker compose build` and `docker compose build --no-cache`. Both take the same stage flags; with no flag they run all three stages.
+Use `./recap build` or `./recap build --no-cache`. Both run all three stages by default. The equivalent `build.sh` and `build-no-cache.sh` entry points still accept `--backend`, `--frontend`, and `--models`.
 
 | Stage | `./build.sh` (keeps what works, fast) | `./build-no-cache.sh` (from scratch) |
 |---|---|---|
-| `--backend` | Installs missing Python packages (and ffmpeg) | Deletes this computer's Python environment, `__pycache__/`, `._*` files, then downloads and installs every package again |
+| `--backend` | Installs missing Python packages (and ffmpeg) | Recreates the selected Python environment, clears backend and test bytecode caches, and reinstalls the packages |
 | `--frontend` | Installs Node packages if needed, rebuilds the dashboard | Deletes `node_modules/` and `dist/`, downloads the packages and builds again |
 | `--models` | Downloads the models enabled in [`models.json`](#models) that are **missing**; never downloads twice | **Downloads every enabled model again** (for a broken model) |
 
@@ -179,11 +196,11 @@ cd /Volumes/portable/movie-recapper
 The browser opens **http://127.0.0.1:8765**. Keep the Terminal window open while you work; press `Ctrl+C` there to stop the app.
 
 ### 2. Add your API key (once)
-Open **Settings** in the left menu, paste a Claude, OpenAI or Gemini key, and click **Save**. The app sends one tiny test request to check the key.
+Open **Settings → AI keys & models**, paste a Claude, OpenAI or Gemini key, and click **Save**. The app sends a small test request to check the key.
 Without a key the app still works in *Algorithm only* mode: it picks highlight clips but writes no story or narration.
 
 ### 3. Create a project
-On **Projects**, use the first card, **+ New project**:
+From Home, open **Movie Recapper** and use the **New project** card:
 1. Type a project name.
 2. Drop a video on the card, click *choose a file*, or paste the file's path (best for large films, because nothing is copied).
 3. Click **Create**. The project page opens.
@@ -242,6 +259,37 @@ Edit a line, change the voice, or change the look, click **Save**, then click **
 ---
 
 ## Using the dashboard
+
+### Home
+
+| App | Use it to |
+|---|---|
+| **Movie Recapper** | Open projects, analyze a film, review the story, and render a recap. The project list is at `/projects`, and existing `/p/<slug>` links still open directly. |
+| **Subtitle Editor** | Open or paste SRT text, edit cues, apply a positive or negative timing shift, and download the revised file. The editor works in the browser and doesn't upload your subtitles. |
+| **Lip Sync Studio** | Animate a portrait from dialogue or a recording. Add captions, a cutaway, motion, and an overlay, then download an MP4. |
+| **Settings** | Search for controls and manage recap workflow defaults, output settings, and provider connections. |
+| **System** | Check your hardware, encoders, and installed models. |
+
+Use **Home** in the workspace navigation to return to the launcher.
+
+### Lip Sync Studio
+
+Set up [TalkingHead](https://github.com/Ampixa/talkinghead) once. The installer puts the engine in an isolated environment under `data/studio-toolchain/`, downloads its weights, and checks that it can render offline.
+
+```bash
+./recap setup lip-sync
+brew install espeak-ng                  # optional offline speech on macOS
+# Ubuntu: sudo apt install espeak-ng
+```
+
+1. From Home, open **Lip Sync Studio** and choose a front-facing portrait. Paste **Dialogue**, or draft it from a title or brief with Ollama, Gemini, Claude, or GPT. The platform and target length guide the draft, which you can edit.
+2. Choose **Local voice** for eSpeak NG, **Voice recording** to use your own audio, or **Gemini TTS** for cloud speech. Burmese is the default language. With a recording, you can paste the transcript for captions or use an installed local Whisper engine.
+3. Under **Cutaways & animation**, pick a filter and camera move or ask the selected writing model for an edit plan. Ollama can also use the portrait's lighting and framing when a local vision model is available. Use the suggested animated text card, upload your own B-roll to replace it, and choose an overlay preset or upload an animated GIF. The render keeps the speech track while B-roll is playing.
+4. Select `9:16`, `1:1`, `4:5`, or `16:9` and choose **Render video**. Download the MP4 and its SRT. Finished files are kept under `data/studio/renders/` by default.
+
+**Local** is selected by default for lip sync. To use D-ID, add a key under **Settings → AI keys & models** and explicitly confirm the portrait and speech upload in Studio. Selecting a cloud writer sends your brief or dialogue, and selecting Gemini TTS sends the dialogue text. The local portrait engine accepts speech in tested inputs including a short Burmese clip on an 8 GB M2 Mac. The eSpeak NG voice is synthetic, and a recording lets you use your own delivery. Render time depends on the computer and clip length.
+
+Local script drafting uses the Ollama model you pin in **AI keys & models**. With Ollama on Auto, Studio prefers [Qwen3 0.6B](https://ollama.com/library/qwen3:0.6b) for Burmese if it is installed. Studio limits the context and draft length and releases its Ollama models after inference to free memory for rendering. Run `ollama pull qwen3:0.6b` for the Burmese option or `ollama pull llama3.2:3b` for the general default. If `./recap ps` shows a different Ollama port, use that address in `OLLAMA_HOST` for the pull.
 
 ### Projects
 - The first card, **+ New project**, takes a name and a video. Drop a file, choose one (it is copied into the project), or paste a path (the file stays where it is, which suits large films).
@@ -416,7 +464,9 @@ Never commit `.env`. It is listed in `.gitignore`, together with `data/` and the
 | `RECAP_OLLAMA` | `auto` | `off`: `recap.sh` never starts Ollama |
 | `RECAP_VISION_MODEL` | `moondream` | Local vision model for *Look at scenes* (e.g. `qwen2.5vl:3b`). Used by the `ollama-vision` entry in `models.json` |
 
-**Settings page:** app-wide choices (which AI per category, face tracking on GPU or CPU, transcription engine) and the **defaults for every project** (story length, voice, sound mix, video quality…). Each project starts from these defaults and can change any value for itself in its own Settings tab ("this project only"); **Defaults** there goes back to the app-wide values. The Look tab (shape, crop, background, logo, text) stays per project.
+The main **Settings** page has a single list of tabs. Use **Search settings** to find a section or a field such as *narration speed* or *encoder*. Less frequently used defaults are under **Advanced options**. **Save defaults** applies the current section's changes, and **Reset** restores a field's built-in value. You can switch sections and return to your unsaved changes while Settings is open.
+
+Under **Story & narration**, choose the writing provider and model, then choose or type the narration language. Each recap uses one narration language. The voice engine is chosen separately under **Voice**. Each project can override the defaults in its own **Settings** tab and control crop and branding in **Look**.
 
 ### Extra story lines and B-roll
 
@@ -434,13 +484,17 @@ In the same step the AI designs every film clip and card from the story, and wri
 
 | Effect | Choices |
 |---|---|
-| Look | clean, *cinema* (fine grain), *old film* (the past), *noir* (crime, secrets), *cold* (fear, loss), *warm* (love, hope), *dream* |
+| Look | clean, cinema grain, old film, noir, cold, warm, dream, teal and orange, bleach bypass, pastel |
 | Overlay | none, light leak, bokeh, dust, embers, rain, snow, or your own files |
-| Camera | still, slow zoom in, slow zoom out, shake |
-| Start | plain cut, from black, white flash, glitch, rewind (the scene runs backwards for a second first) |
+| Camera | still, slow zoom in, slow zoom out, shake, pan left or right, tilt up |
+| Start | plain cut, from black, white flash, glitch, blue fade, rewind (the scene runs backwards for a second first) |
 | Title | a few animated words, such as a new time or place |
 
-Plain is the normal choice. **Settings → Video → Effects** sets how much the AI may use: off, subtle, medium or strong. Change any choice in the **Story** tab. Your own overlays go in `data/overlays/`: `.mp4` or `.mov` on a black background, or a transparent `.gif`. The AI sees them by file name.
+Plain is the normal choice. **Settings → Video → Effects** sets how much the AI may use. In **Story → Design of the film clips**, change the effects, preview a short silent sample, or apply the style across the recap. Your own overlays go in `data/overlays/`: `.mp4` or `.mov` on a black background, or a transparent `.gif`.
+
+### Movie audio
+
+Under **Sound & captions → Movie audio**, choose **Original mix**, **Dialogue only (local)**, or **Mute movie audio**. Run `./recap setup dialogue` once to use **Dialogue only**. Recapper runs [the Bandit v2 speech model](https://huggingface.co/rostrumstudios/bandit-v2) on the selected clips and caches their dialogue tracks. Results depend on how strongly music and effects overlap the speech. The narration is mixed separately.
 
 ### Review mode
 
@@ -499,12 +553,13 @@ The original script-style commands (`vertical`, `mirror`, `all`) still work on t
 ## Project structure
 
 ```
-recap.sh                     One-command launcher (also starts / stops Ollama)
+recap, recap.sh               Build and manage the native app and optional Ollama service
 build.sh                     Build or update: --backend --frontend --models (keeps what works)
 build-no-cache.sh            Clean rebuild, same stages (deletes and rebuilds / re-downloads)
 models.json                  Which models to download (true / false / auto)
 scripts/recap-env.sh         Shared setup: per-computer venv, installs uv / Node 20 / ffmpeg if missing
 scripts/build-lib.sh         The build stages used by both build scripts
+scripts/recap-runtime.py     Foreground and detached service management
 pyproject.toml, uv.lock      Python package "recapper" (extras: mlx, nvidia)
 backend/recapper/
   main.py                    FastAPI app; local-only guard; serves the built UI
@@ -526,6 +581,7 @@ backend/recapper/
     transcribe/              whisper.cpp, mlx, faster-whisper, OpenAI, SRT tools
   llm/                       Claude, OpenAI, Gemini, Ollama adapters, auto-pick registry, AI per task (tasks.py)
 frontend/                    React 19, TypeScript, Vite, Tailwind CSS
+  e2e/                       Chromium tests against the built dashboard and FastAPI
 tests/                       pytest suite
 models/                      whisper/, vad/, face/          (not in git)
 data/                        recapper.db, projects/<slug>/, broll/, overlays/  (not in git)
@@ -600,7 +656,18 @@ cd frontend && npm run dev                 # UI on :5173, proxies /api and /ws t
 cd frontend && npm run build               # production build served by the API
 ```
 
-The tests use a temporary data folder and an in-memory key store, so they never touch your projects or your Keychain.
+Run the browser end-to-end suite after installing the Python dependencies with `uv sync`. It requires Node.js 20+, FFmpeg and FFprobe on `PATH`, and Playwright Chromium.
+
+```bash
+cd frontend
+npm ci
+npx playwright install chromium
+npm run test:e2e
+```
+
+The browser suite builds the dashboard and starts FastAPI on a free local port. It covers launcher navigation, settings, SRT editing, scene styling, an offline recap, and Studio MP4 and SRT downloads. It uses generated fixtures with deterministic transcription and portrait inference while exercising the real FFmpeg composition and download paths. Set `RECAP_E2E_PYTHON` to the absolute path of an existing project Python interpreter if you use a custom virtual environment.
+
+Both test suites use temporary data folders and an in-memory key store.
 
 ---
 
@@ -641,7 +708,14 @@ The tests use a temporary data folder and an in-memory key store, so they never 
 
 ## What's new
 
-**After 1.0.2** (on `main`)
+**2.0.0** (`v2.0.0`)
+
+- Home is now the workspace launcher. Movie Recapper's project list moved to `/projects`, and existing `/p/<slug>` links still resolve.
+- Lip Sync Studio adds local portrait animation, speech, script drafting, cutaways, overlays, captions, and MP4 export.
+- Movie Recapper adds local dialogue isolation, scene-style previews, and more filters and camera moves.
+- The native launcher adds Compose-style build and lifecycle commands. `bash recap.sh` still starts the app.
+
+**After 1.0.2**
 - *Look at scenes* no longer runs out of memory with a local Ollama model
 - Gemini: a request with no answer is sent again, and when a model is overloaded or its limit is used up, Auto uses the next one for 10 minutes
 - Gemini narrator: every line now gets its own tone (the lines over the clips were read in a neutral tone)

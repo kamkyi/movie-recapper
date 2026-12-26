@@ -30,19 +30,20 @@ stage_backend() {
   ensure_ffmpeg
   python_extras
   if [ "$FRESH" -eq 1 ]; then
+    if [ -L "$UV_PROJECT_ENVIRONMENT" ] || { [ -e "$UV_PROJECT_ENVIRONMENT" ] && [ ! -f "$UV_PROJECT_ENVIRONMENT/pyvenv.cfg" ]; }; then
+      die "refusing to clean a path that is not a Python virtual environment: $UV_PROJECT_ENVIRONMENT"
+    fi
     say "backend: deleting the Python environment and caches"
-    rm -rf "$UV_PROJECT_ENVIRONMENT" .venv
-    find . \( -path ./data -o -path ./models -o -path ./frontend/node_modules \) -prune -o \
+    rm -rf -- "$UV_PROJECT_ENVIRONMENT"
+    find backend tests \
       -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true
-    find . \( -path ./data -o -path ./models -o -path ./frontend/node_modules \) -prune -o \
-      -name '._*' -type f -exec rm -f {} + 2>/dev/null || true
     say "backend: downloading Python packages again (uv sync ${EXTRA[*]:-}) into $UV_PROJECT_ENVIRONMENT"
     uv sync --reinstall --no-cache ${EXTRA[@]+"${EXTRA[@]}"}
   else
     say "backend: Python packages (uv sync ${EXTRA[*]:-}) into $UV_PROJECT_ENVIRONMENT"
     uv sync ${EXTRA[@]+"${EXTRA[@]}"}
   fi
-  uv run --quiet python -c 'import fastapi, uvicorn, recapper' || die "Python packages did not install correctly"
+  uv run --quiet --no-sync python -c 'import fastapi, uvicorn, recapper' || die "Python packages did not install correctly"
   say "backend: ready"
 }
 

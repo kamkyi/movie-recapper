@@ -1,6 +1,6 @@
 [project]
 name = "recapper"
-version = "1.0.2"
+version = "2.0.0"
 description = "Movie Recapper: local dashboard that turns a film into short Burmese-narrated recap clips"
 requires-python = ">=3.12,<3.13"
 dependencies = [

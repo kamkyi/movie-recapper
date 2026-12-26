@@ -73,6 +73,7 @@ DEFAULTS: dict = {
     "scene_threshold": 27.0,         # PySceneDetect ContentDetector: lower = more cuts
 
     # ---- audio / render
+    "movie_audio": "original",      # original | dialogue (Bandit) | mute
     "audio_mode": "duck",            # duck (movie dips under the voice) | fixed (movie at bg_volume)
     "bg_volume": 0.15,               # fixed mode: movie level under narration (old scripts: 15 %)
     "duck_volume": 0.6,              # duck mode: movie level where nobody narrates
@@ -104,7 +105,7 @@ CATEGORIES: dict[str, list[str]] = {
     "scenes": ["scene_threshold", "look_scenes"],
     "voice": ["voice_engine", "gemini_voice", "voice", "rate", "pitch", "fx"],
     "transcription": ["language"],
-    "sound": ["audio_mode", "duck_volume", "bg_volume", "align_narration", "tail", "captions", "caption_font"],
+    "sound": ["movie_audio", "audio_mode", "duck_volume", "bg_volume", "align_narration", "tail", "captions", "caption_font"],
     "video": ["resolution", "quality", "encoder", "gap_fill", "film_look", "film_look_on", "effects"],
 }
 GLOBAL_KEYS = {k for keys in CATEGORIES.values() for k in keys}
