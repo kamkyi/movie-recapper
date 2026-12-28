@@ -16,13 +16,15 @@ import json
 
 from recapper.pipeline import cards, extras, film
 from recapper.pipeline.base import Report, Step, StepContext, StepSkipped, register
-from recapper.pipeline.captions import caption_events, myanmar_font, write_ass
+from recapper.pipeline.captions import caption_events, myanmar_font, write_ass, write_overlay_ass
+from recapper.pipeline.shortform import validate_caption_events, validate_render_plan
 from recapper.pipeline.steps._util import item_changed, list_videos, save_item, save_settings, settings_changed, up_to_date
-from recapper.pipeline.story import parse_ts
+from recapper.pipeline.story import load_plan, parse_ts
 from recapper.pipeline.transcribe import srt
 from recapper.services import dialogue, ffmpeg
 
 KEYS = ("tail", "bg_volume", "duck_volume", "audio_mode", "align_narration", "captions", "caption_font",
+        "caption_size", "caption_color", "caption_outline_color", "caption_stroke", "caption_shadow", "caption_position",
         "quality", "encoder", "film_look", "film_look_on", "effects")
 FPS = 25
 MIN_FILL = 0.6      # seconds; a shorter gap is not worth a cut to other footage
@@ -83,6 +85,12 @@ class Recap(Step):
         if not clips:
             raise StepSkipped("No clips yet (run 'Cut clips' and 'Reframe')")
         has_text = (ctx.dir / "narration.txt").is_file()
+        plan = load_plan(ctx.dir) or {}
+        plan_issues = validate_render_plan(plan, float(ctx.project.meta.get("duration") or 0)) if plan else []
+        if plan_issues:
+            raise RuntimeError("Render plan validation failed: " + "; ".join(plan_issues))
+        hook = plan.get("hook") or {}
+        hook_overlay = hook.get("overlay") if hook.get("status") == "selected" else None
         lines = [x for x in (ctx.dir / "narration.txt").read_text(encoding="utf-8").splitlines() if x.strip()] if has_text else []
         cues = srt.read(ctx.file("srt")) if (o["align_narration"] and ctx.file("srt")) else []
 
@@ -94,6 +102,11 @@ class Recap(Step):
             if not exe:
                 raise RuntimeError("Captions need an ffmpeg with libass (macOS: brew install ffmpeg-full)")
         font = myanmar_font(o["caption_font"] or "auto")
+        hook_overlay_enabled = bool(hook_overlay and str(hook_overlay.get("text", "")).strip())
+        if hook_overlay_enabled:
+            hook_exe = ffmpeg.libass_ffmpeg()
+            if hook_exe:
+                exe = hook_exe
 
         parts_dir = ctx.out("recap_parts")
         broll = ctx.out("broll")
@@ -111,6 +124,8 @@ class Recap(Step):
         exe = titles_exe or exe
         line_looks = {extras.stem(x): film.line_look(o["film_look"], x["visual"]) for x in extras.wanted(ctx)}
         warnings, parts, failed = [], [], []
+        if hook_overlay_enabled and not ffmpeg.libass_ffmpeg():
+            warnings.append("cold-open overlay left out (needs an ffmpeg with libass)")
         # What plays, in order: (name, video, narration text, clip number or None for an extra line)
         seq = [(f"{i:02d}", c, lines[i - 1] if i <= len(lines) else "", i) for i, c in enumerate(clips, 1)]
         for x in reversed(extras.wanted(ctx) if has_text else []):
@@ -190,16 +205,29 @@ class Recap(Step):
                 cur = "[e2]"
             vf += f";{cur}null"
             ass, title_ass = parts_dir / f".{nn}.ass", parts_dir / f".{nn}.title.ass"
+            hook_ass = parts_dir / f".{nn}.hook.ass"
             if fx["title"] and titles_exe:
                 cards.write_title(title_ass, fx["title"], w, h, lead + 0.4, length, font)
                 vf += f",subtitles='{title_ass}'"
             elif fx["title"]:
                 warnings.append(f"{nn}: title left out (needs an ffmpeg with libass)")
+            if i == 1 and hook_overlay_enabled and ffmpeg.libass_ffmpeg():
+                overlay_duration = min(float(hook_overlay.get("end_time", 3.0)), max(0.1, cdur))
+                overlay = {**hook_overlay, "start_time": min(float(hook_overlay.get("start_time", 0.15)), overlay_duration - 0.1),
+                           "end_time": overlay_duration}
+                write_overlay_ass(hook_ass, overlay, lead, w, h, font)
+                vf += f",subtitles='{hook_ass}'"
             if o["captions"] and narrated:
                 marks_file = voice.with_suffix(".json")
                 marks = json.loads(marks_file.read_text(encoding="utf-8")) if marks_file.is_file() else []
-                write_ass(ass, caption_events(text, marks, vdur, max_chars=round(34 * w / 1080) if h >= w else 60),
-                          offset, w, h, font)
+                events = caption_events(text, marks, vdur, max_chars=round(34 * w / 1080) if h >= w else 60)
+                caption_issues = validate_caption_events(events, offset + vdur)
+                if caption_issues:
+                    raise RuntimeError("Caption timing validation failed: " + "; ".join(caption_issues))
+                write_ass(ass, events, offset, w, h, font,
+                          size_percent=float(o["caption_size"]), color=str(o["caption_color"]),
+                          outline_color=str(o["caption_outline_color"]), stroke=int(o["caption_stroke"]),
+                          shadow=int(o["caption_shadow"]), position=str(o["caption_position"]))
                 vf += f",subtitles='{ass}'"
             vf += film.enter_filter(fx["enter"]) + ",format=yuv420p[v]"
 
@@ -243,6 +271,7 @@ class Recap(Step):
                 tmp.unlink(missing_ok=True)
                 ass.unlink(missing_ok=True)
                 title_ass.unlink(missing_ok=True)
+                hook_ass.unlink(missing_ok=True)
 
         if failed:
             raise RuntimeError("Not joining, because these parts failed: " + "; ".join(failed))

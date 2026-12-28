@@ -22,6 +22,24 @@ DEFAULTS = {
     "fx": "bass=g=4:f=110,aecho=0.8:0.7:40:0.15,loudnorm",
 }
 
+LANGUAGE_VOICES = {
+    "burmese": ("my-MM-", "my-MM-ThihaNeural"),
+    "english": ("en-", "en-US-GuyNeural"),
+    "chinese (mandarin)": ("zh-CN-", "zh-CN-YunxiNeural"),
+    "mandarin chinese": ("zh-CN-", "zh-CN-YunxiNeural"),
+    "chinese": ("zh-CN-", "zh-CN-YunxiNeural"),
+    "thai": ("th-TH-", "th-TH-NiwatNeural"),
+}
+
+
+def voice_for_language(language: str, selected_voice: str) -> str:
+    """Keep a matching chosen voice; otherwise use a sensible voice for the narration language."""
+    match = LANGUAGE_VOICES.get(language.strip().casefold())
+    if not match:
+        return selected_voice
+    prefix, fallback = match
+    return selected_voice if selected_voice.startswith(prefix) else fallback
+
 
 def read_lines(path: Path) -> list[str]:
     return [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
@@ -70,6 +88,8 @@ class Narrate(Step):
             raise StepSkipped("No narration.txt in the project yet")
         lines = read_lines(text_file)
         o = {k: ctx.option(k, v) for k, v in DEFAULTS.items()}
+        language = str(ctx.option("narration_language", "Burmese"))
+        o["voice"] = voice_for_language(language, str(o["voice"]))
         only = ctx.option("only", None) or list(range(1, len(lines) + 1))[: ctx.limit() or None]
         out_dir = ctx.dir / "narration"
         out_dir.mkdir(exist_ok=True)

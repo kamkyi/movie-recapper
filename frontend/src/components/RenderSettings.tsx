@@ -5,9 +5,9 @@ import { FIELDS, FieldInput, FieldLabel, type Value } from "./settingsFields";
 const GROUPS: { title: string; keys: string[] }[] = [
   { title: "Quality", keys: ["resolution", "quality", "encoder"] },
   { title: "B-roll and film look", keys: ["film_look", "film_look_on", "effects", "gap_fill"] },
-  { title: "Sound and captions", keys: ["movie_audio", "audio_mode", "duck_volume", "bg_volume", "align_narration", "tail", "captions", "caption_font"] },
+  { title: "Sound and captions", keys: ["movie_audio", "audio_mode", "duck_volume", "bg_volume", "align_narration", "tail", "captions", "caption_font", "caption_size", "caption_color", "caption_outline_color", "caption_stroke", "caption_shadow", "caption_position"] },
   { title: "Voice", keys: ["voice_engine", "gemini_voice", "voice", "rate", "pitch", "fx"] },
-  { title: "Story", keys: ["recap_mode", "segments", "target_minutes", "language", "narration_language", "extra_lines", "extra_share"] },
+  { title: "Story", keys: ["recap_mode", "hook_strategy", "hook_avoid_ending_spoilers", "segments", "target_minutes", "language", "narration_language", "extra_lines", "extra_share"] },
 ];
 
 export default function RenderSettings({ slug }: { slug: string }) {

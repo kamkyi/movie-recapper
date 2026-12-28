@@ -1,6 +1,6 @@
 # Movie Recapper
 
-**Turn a feature film into a short, vertical, Burmese-narrated recap video, on your own computer.**
+**Turn a feature film into a short, vertical, narrated recap video, on your own computer.**
 
 The local **Media workspace** opens to a tablet-style app launcher. Use **Movie Recapper** for narrated film recaps, **Subtitle Editor** to edit SRT files in your browser, or **Lip Sync Studio** to make a talking video from a photo and dialogue.
 The video work runs on your machine with native GPU acceleration: Metal and VideoToolbox on macOS, CUDA and NVENC on Ubuntu. Your API keys stay in the system keychain.
@@ -36,17 +36,17 @@ The video work runs on your machine with native GPU acceleration: Metal and Vide
 | **Workflow** | Two-step flow: **Scan & analyze**, then review and edit, then **Recap now**, then **Export** |
 | **Job control** | Live step-by-step progress with **Pause / Resume**, **Stop after this step / Continue** and **Cancel** |
 | **Transcription** | whisper.cpp (Metal) with Silero VAD, mlx-whisper, faster-whisper (CUDA, or CPU int8 on older GPUs) or the OpenAI API, picked by hardware |
-| **Story** | Transcript quality report, LLM story check, outline, clip plan, and editable Burmese narration |
+| **Story** | Transcript quality report, LLM story check, outline, explainable three-option cold open, clip plan, and editable narration in the selected language |
 | **Kind of video** | **Story** retells the film. **Review** judges it, with short clips and longer comments |
 | **Extra story lines** | Short spoken lines between clips (who, why, what was skipped, what it means), each with an animated card, stock video or a freeze frame |
 | **Story design** | The AI picks a look, overlay, camera move, start effect and title for every clip and card, with its reason. Plain is the normal choice, and you can change everything |
 | **Weak transcripts** | Gaps shown on a timeline, your own plot summary, the movie title plus the AI's knowledge of the film, and an AI look at scene frames that runs by itself only where the subtitles have holes |
 | **AI per job** | Settings by category (Story, Scenes, Voice, Transcription, Sound, Video). Story writing uses Gemini, then Claude; scene pictures use a local Ollama vision model, else Gemini. Each step shows the AI and model it uses |
 | **Hardware** | Detects the GPU and picks the faster device: NVENC / VideoToolbox for video, GPU or CPU for MediaPipe face tracking (measured on your machine), the right compute type for Whisper |
-| **Look** | 9:16, 1:1, 4:5 or 16:9. Face-tracking crop, or the full picture on a blur, dark blur, fog, zoom, mirror, black or colour background |
+| **Look** | 9:16 (1080×1920 by default), 1:1, 4:5 or 16:9. Face-tracking crop, or the full picture on a blur, dark blur, fog, zoom, mirror, black or colour background |
 | **Branding** | Logo in a circle, star, heart, hexagon or rounded shape with a coloured border, animated GIF logos, and copyright text (Burmese supported, optional slow drift), all with a **live preview** |
-| **Audio** | Burmese narrator: free edge-tts voices, or **Gemini**, where the AI picks the narrator and a tone for each line from the story. The film sound dips under the voice, and the voice starts in a gap in the dialogue |
-| **Output** | Optional burned-in Burmese captions, GPU encoding, and export to any folder (it never overwrites) |
+| **Audio** | Narration in Burmese, English, Mandarin Chinese, or Thai with free edge-tts voices, or **Gemini**, where the AI picks the narrator and a tone for each line from the story. The film sound dips under the voice, and the voice starts in a gap in the dialogue |
+| **Output** | Optional burned-in captions with configurable font, size, color, outline, shadow and position; a short hook overlay, GPU encoding, and export to any folder (it never overwrites) |
 | **Privacy** | The video never leaves your computer, except audio or scene pictures if you choose a cloud AI for them. Subtitles and story text go to the AI provider you choose, and narration text goes to the voice service (Microsoft or Google). Keys are saved in the system keychain (macOS Keychain, or the Linux keyring) and are never shown again |
 | **Without AI** | "Algorithm only" mode builds a highlight recap from loudness, dialogue and scene changes |
 
@@ -393,6 +393,27 @@ Steps 1–6b make up **Scan & analyze**, and steps 7–11 make up **Recap now**.
 Planning again moves the previous clips, narration and recap to `archive/<time>-replan/`.
 A project with a hand-made clip list (the demo) is re-planned only when *redo* is ticked.
 
+### Cold open and opening-minute pacing
+
+During planning, the configured Story model proposes three timestamped hooks: mystery/curiosity, emotional/shocking,
+and conflict/stakes. It scores curiosity, emotion, clarity, originality, accuracy, first-three-second strength,
+first-minute retention, spoiler safety, visual fit, and spoken-language quality. The model makes an editorial
+recommendation after comparing the candidates; the app does not pick a random scene or simply sort by score.
+
+Before a hook is used, the app checks that its short scene is inside the source video and a detected scene, that it
+overlaps subtitle dialogue, and that its cited supporting phrase appears in those timestamped subtitles. Weak
+accuracy, language, or spoiler scores also disqualify it. If generation or validation fails, planning continues with
+the normal first story clip and records the reason in the plan. A selected hook is rendered as the first clip, with
+its overlay text on screen briefly; the scene may appear again later in story order. No live trend feed is configured,
+so the prompt uses a stable editorial guide: immediate curiosity, clear stakes, short spoken lines, useful visuals,
+and an unanswered question, without copying a creator's identifiable style.
+
+The hook strategy defaults to **Auto** and can be set to mystery, emotional, shocking, conflict, character-focused,
+or twist-focused under **Settings → Story & narration** or a project's **Settings** tab. Ending-spoiler avoidance is
+enabled by default. For English narration, set **Narration language** to English and choose an English voice in
+**Settings → Voice**; Gemini voice supports multilingual narration too. The first-minute pace estimate and the three
+hook options appear in the project's **Story** tab.
+
 ---
 
 ## AI providers and API keys
@@ -461,12 +482,14 @@ Never commit `.env`. It is listed in `.gitignore`, together with `data/` and the
 | `RECAP_PORT` | `8765` | Dashboard port |
 | `RECAP_DATA_DIR` | `./data` | Projects and the SQLite database |
 | `RECAP_MODELS_DIR` | `./models` | Model files |
+
+Hook strategy and ending-spoiler preference are app-wide or project-level settings, not environment variables.
 | `RECAP_OLLAMA` | `auto` | `off`: `recap.sh` never starts Ollama |
 | `RECAP_VISION_MODEL` | `moondream` | Local vision model for *Look at scenes* (e.g. `qwen2.5vl:3b`). Used by the `ollama-vision` entry in `models.json` |
 
 The main **Settings** page has a single list of tabs. Use **Search settings** to find a section or a field such as *narration speed* or *encoder*. Less frequently used defaults are under **Advanced options**. **Save defaults** applies the current section's changes, and **Reset** restores a field's built-in value. You can switch sections and return to your unsaved changes while Settings is open.
 
-Under **Story & narration**, choose the writing provider and model, then choose or type the narration language. Each recap uses one narration language. The voice engine is chosen separately under **Voice**. Each project can override the defaults in its own **Settings** tab and control crop and branding in **Look**.
+Under **Story & narration**, choose the writing provider and model, then select the narration language. Burmese, English, Mandarin Chinese, and Thai are available alongside Spanish, French, Hindi, Indonesian, Japanese, and Korean. The selected language is used for the recap script and voice-over. With edge-tts, a matching voice is chosen automatically; you can pick another voice for that language under **Voice**. Each project can override the defaults in its own **Settings** tab and control crop and branding in **Look**.
 
 ### Extra story lines and B-roll
 
@@ -506,7 +529,7 @@ Settings → Voice → **Narrator engine**:
 
 | Engine | Sound | Cost |
 |---|---|---|
-| **edge-tts** (default) | Microsoft voices Thiha and Nilar, one tone for every line. You set rate, pitch and effects | Free, online |
+| **edge-tts** (default) | Microsoft Burmese, English, Mandarin Chinese, and Thai voices, one tone for every line. You set rate, pitch and effects | Free, online |
 | **Gemini** | Acts the story. The AI picks one of 30 narrators for the film (or you pick), and a tone for each line, such as *"quiet and tense, almost whispering"* | Needs a Gemini key; see [Google's prices](https://ai.google.dev/gemini-api/docs/pricing) |
 
 - Tones are written the first time you render with Gemini, so projects you already have work without a new analysis. Edit them in the **Story** tab: only changed lines are recorded again, and *redo* keeps the tones you wrote.
@@ -707,6 +730,13 @@ Both test suites use temporary data folders and an in-memory key store.
 ---
 
 ## What's new
+
+**2.0.1** (`v2.0.1`)
+
+- **Short-form cold opens:** the Story model compares mystery, emotional, and conflict hooks, checks each against timestamped subtitles and scene boundaries, and recommends an opening with an overlay. Strategy and ending-spoiler avoidance are configurable; the Story tab shows alternatives and first-minute pacing.
+- **More polished recaps:** narration prompts emphasize natural, concise spoken language; captions gain configurable styling and timeline checks; the render plan includes the opening overlay and validates caption timing.
+- **More narration languages:** select Burmese, English, Mandarin Chinese, or Thai (plus Spanish, French, Hindi, Indonesian, Japanese, and Korean) in Settings. edge-tts chooses a voice matching the selected language, with voice choices available per language.
+- **Coverage:** hook scoring and validation, planning/narration integration, overlay rendering, and end-to-end settings coverage were added or updated.
 
 **2.0.0** (`v2.0.0`)
 

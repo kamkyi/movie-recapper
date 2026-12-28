@@ -148,6 +148,38 @@ export type Segment = {
   voice?: string | null;
 };
 
+export type HookCandidate = {
+  id: string;
+  type: string;
+  emotion: string;
+  spoiler_level: string;
+  visual_keywords: string[];
+  narration: string;
+  scene_start: number;
+  scene_end: number;
+  overall_score: number;
+  editor_reason: string;
+  overlay: { text: string; start_time: number; end_time: number; position: string; style: string; animation: string; priority: number };
+};
+export type HookPlan = {
+  status: string;
+  reason?: string;
+  strategy?: string;
+  candidate_id?: string;
+  type?: string;
+  narration?: string;
+  scene_start?: number;
+  scene_end?: number;
+  overall_score?: number;
+  hook_score?: number;
+  emotion?: string;
+  spoiler_level?: string;
+  visual_keywords?: string[];
+  editor_reason?: string;
+  overlay?: HookCandidate["overlay"];
+  candidates: HookCandidate[];
+};
+
 export type Outline = {
   title: string;
   logline: string;
@@ -215,7 +247,7 @@ export type StoryData = {
   quality: Quality | null;
   scene_notes: { by: string; count: number; notes: { scene: number; start: number; end: number; what: string }[] } | null;
   story_check: StoryCheck | null;
-  plan: { mode: string; planned_by: string; outline: Outline | null; segments: Segment[]; notes: string[] } | null;
+  plan: { mode: string; planned_by: string; outline: Outline | null; hook?: HookPlan; first_minute?: { segments_in_first_minute: number; estimated_narration_seconds: number; estimated_total_seconds: number; overlong_sentences: string[] }; segments: Segment[]; notes: string[] } | null;
   stranger_read: StrangerRead | null;
   scenes: { count: number; sample: { start: number; end: number; frame?: string }[] };
   narration: string[];

@@ -102,6 +102,36 @@ export default function StoryPanel({ slug, version, onChanged }: { slug: string;
         </div>
       )}
 
+      {plan?.hook && (
+        <section className="rounded-xl border border-indigo-500/30 bg-indigo-950/20 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="h2">Cold open · {plan.hook.strategy ?? "auto"}</div>
+            {plan.hook.status === "selected" && plan.hook.scene_start !== undefined && (
+              <button className="btn-ghost" onClick={() => setSeek(plan.hook!.scene_start!)}>Preview selected scene</button>
+            )}
+          </div>
+          {plan.hook.status === "selected" ? <>
+            <p className="mt-2 text-lg font-semibold text-white">{plan.hook.narration}</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+              <span>{fmtTime(plan.hook.scene_start ?? 0)}–{fmtTime(plan.hook.scene_end ?? 0)}</span>
+              <span>·</span><span>{plan.hook.type}</span><span>·</span><span>editor score {plan.hook.hook_score}/10</span>
+              {plan.hook.overlay && <span className="rounded bg-black/70 px-2 py-1 text-white">Overlay: {plan.hook.overlay.text}</span>}
+              {plan.hook.visual_keywords?.map((word) => <span key={word} className="rounded bg-zinc-800 px-1.5 py-0.5">{word}</span>)}
+            </div>
+            <p className="mt-2 text-xs text-zinc-400">{plan.hook.editor_reason}</p>
+            <div className="mt-3 grid gap-2 md:grid-cols-3">
+              {plan.hook.candidates.map((candidate) => (
+                <div key={candidate.id} className={`rounded border p-2 ${candidate.id === plan.hook?.candidate_id ? "border-indigo-400/50 bg-indigo-400/10" : "border-zinc-800"}`}>
+                  <div className="text-[10px] uppercase text-zinc-500">{candidate.id} · {candidate.type} · {candidate.overall_score}/10</div>
+                  <p className="mt-1 text-xs text-zinc-300">{candidate.narration}</p>
+                </div>
+              ))}
+            </div>
+          </> : <p className="mt-2 text-xs text-zinc-400">No safe transcript-supported hook was selected. {plan.hook.reason}</p>}
+          {plan.first_minute && <p className="mt-3 text-xs text-zinc-400">Opening pace: about {plan.first_minute.segments_in_first_minute} clip(s) in the first minute · estimated narration {Math.round(plan.first_minute.estimated_total_seconds)}s.</p>}
+        </section>
+      )}
+
       {d.quality && (
         <section>
           <div className="h2">Transcript quality</div>

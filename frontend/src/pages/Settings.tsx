@@ -16,7 +16,8 @@ const SECTIONS = [
 ];
 const ADVANCED = new Set([
   "chars_per_second", "use_film_knowledge", "extra_share", "rate", "pitch", "fx", "scene_threshold",
-  "bg_volume", "duck_volume", "align_narration", "tail", "caption_font", "encoder", "gap_fill", "film_look_on",
+  "bg_volume", "duck_volume", "align_narration", "tail", "caption_font", "caption_color", "caption_outline_color",
+  "caption_stroke", "caption_shadow", "encoder", "gap_fill", "film_look_on",
 ]);
 const EXTRA_SEARCH: Record<string, string> = {
   story: "AI writing model Gemini Claude OpenAI Ollama algorithm",
@@ -144,7 +145,7 @@ export default function Settings() {
           {cat === "voice" && (
             <section className="card space-y-1 text-sm">
               <div className="h2">Voice services</div>
-              <p className="text-zinc-300">Microsoft edge-tts provides the Burmese voices Thiha and Nilar. Gemini uses your Google API key and can vary the tone for each line.</p>
+              <p className="text-zinc-300">Microsoft edge-tts provides Burmese, English, Mandarin Chinese, and Thai voices. It follows the narration language unless you choose a matching voice. Gemini uses your Google API key and can vary the tone for each line.</p>
             </section>
           )}
 

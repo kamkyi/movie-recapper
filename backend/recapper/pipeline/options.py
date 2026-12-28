@@ -9,6 +9,8 @@ DEFAULTS: dict = {
     # ---- story / plan
     "language": "auto",              # speech language for transcription
     "recap_mode": "story",           # story: retell the film | review: opinion and analysis, little footage
+    "hook_strategy": "auto",          # auto | mystery | emotional | shocking | conflict | character-focused | twist-focused
+    "hook_avoid_ending_spoilers": True,
     "target_minutes": 5,             # total recap length the planner aims for
     "segments": 12,                  # number of clips in the recap
     "plot_summary": "",              # given by the user when the SRT has gaps
@@ -81,6 +83,12 @@ DEFAULTS: dict = {
     "align_narration": True,         # start the voice in a gap in the dialogue
     "captions": False,               # burn Burmese narration captions into the video
     "caption_font": "auto",
+    "caption_size": 4.0,              # share of frame height, percent
+    "caption_color": "#FFFFFF",
+    "caption_outline_color": "#000000",
+    "caption_stroke": 3,
+    "caption_shadow": 2,
+    "caption_position": "bottom",
 }
 
 RATIOS = {"9:16": (9, 16), "1:1": (1, 1), "4:5": (4, 5), "16:9": (16, 9)}
@@ -100,12 +108,13 @@ def out_size(ratio: str, short_side: int) -> tuple[int, int]:
 # Keys the Settings page may set for every project, by category. Look-tab keys (shape, crop,
 # background, logo, text) stay per project and are not here.
 CATEGORIES: dict[str, list[str]] = {
-    "story": ["recap_mode", "narration_language", "segments", "target_minutes", "chars_per_second", "use_film_knowledge",
+    "story": ["recap_mode", "narration_language", "hook_strategy", "hook_avoid_ending_spoilers", "segments", "target_minutes", "chars_per_second", "use_film_knowledge",
               "extra_lines", "extra_share"],
     "scenes": ["scene_threshold", "look_scenes"],
     "voice": ["voice_engine", "gemini_voice", "voice", "rate", "pitch", "fx"],
     "transcription": ["language"],
-    "sound": ["movie_audio", "audio_mode", "duck_volume", "bg_volume", "align_narration", "tail", "captions", "caption_font"],
+    "sound": ["movie_audio", "audio_mode", "duck_volume", "bg_volume", "align_narration", "tail", "captions", "caption_font",
+              "caption_size", "caption_color", "caption_outline_color", "caption_stroke", "caption_shadow", "caption_position"],
     "video": ["resolution", "quality", "encoder", "gap_fill", "film_look", "film_look_on", "effects"],
 }
 GLOBAL_KEYS = {k for keys in CATEGORIES.values() for k in keys}

@@ -99,6 +99,22 @@ def test_card_between_clips_and_freeze_without_key(rendered, monkeypatch):
     assert ffmpeg.duration(rendered.dir / "recap_final.mp4") == pytest.approx(4.5, abs=0.4)
 
 
+def test_hook_overlay_is_burned_into_first_recap_part(rendered, monkeypatch):
+    monkeypatch.setattr(stock, "providers", lambda: [])
+    if not ffmpeg.libass_ffmpeg():
+        pytest.skip("FFmpeg build has no libass subtitles filter")
+    (rendered.dir / "plan.json").write_text(json.dumps({
+        "segments": [{"index": 1, "start": 0, "end": 1}, {"index": 2, "start": 2, "end": 4}],
+        "hook": {"status": "selected", "overlay": {"text": "THE DOOR WAS LOCKED", "start_time": 0.15,
+                 "end_time": 0.8, "position": "top", "style": "hook", "animation": "fade", "priority": 1}},
+    }))
+    rendered.params.update(encoder="x264", align_narration=False, captions=False, force=True)
+    Recap().run(rendered, lambda p, m: None)
+    part = rendered.dir / "recap_parts" / "01.mp4"
+    assert ffmpeg.probe(part)["video"] is not None
+    assert ffmpeg.duration(rendered.dir / "recap_final.mp4") > 1
+
+
 def test_stock_fills_the_gap(rendered, monkeypatch):
     monkeypatch.setattr(stock, "providers", lambda: ["pexels"])
     monkeypatch.setattr(stock, "find", lambda *a: {"id": "pexels-1", "path": rendered.dir / "stock.mp4", "page": "p",

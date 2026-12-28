@@ -114,6 +114,21 @@ test("settings search finds advanced options, saves per section and resets defau
   await page.getByRole("button", { name: /Reset Narration speed/ }).click();
   await page.getByRole("status").filter({ hasText: "Saved." }).waitFor();
   assert.equal(await speed.inputValue(), "14.3");
+  await page.getByRole("searchbox", { name: "Search settings" }).fill("opening hook strategy");
+  await page.getByRole("button", { name: /Opening hook strategy/ }).click();
+  const hook = page.getByRole("combobox", { name: "Opening hook strategy" });
+  await hook.selectOption("conflict");
+  await page.getByRole("button", { name: "Save defaults" }).click();
+  await page.getByRole("status").filter({ hasText: "Saved." }).waitFor();
+  await page.reload();
+  await page.getByRole("searchbox", { name: "Search settings" }).fill("opening hook strategy");
+  await page.getByRole("button", { name: /Opening hook strategy/ }).click();
+  assert.equal(await page.getByRole("combobox", { name: "Opening hook strategy" }).inputValue(), "conflict");
+  await page.getByRole("searchbox", { name: "Search settings" }).fill("narration language");
+  await page.getByRole("button", { name: /Narration language/ }).click();
+  const narrationLanguage = page.getByRole("combobox", { name: "Narration language" });
+  await narrationLanguage.selectOption("Thai");
+  assert.equal(await narrationLanguage.inputValue(), "Thai");
 });
 
 test("the standalone editor opens, retimes and downloads a subtitle file", async (t) => {

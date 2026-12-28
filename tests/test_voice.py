@@ -12,7 +12,7 @@ import pytest
 from recapper.core import db
 from recapper.pipeline import voice
 from recapper.pipeline.base import StepContext
-from recapper.pipeline.steps.narrate import Narrate
+from recapper.pipeline.steps.narrate import Narrate, voice_for_language
 from recapper.services import gemini_tts
 
 
@@ -69,6 +69,20 @@ def run(ctx):
 def spoken(body):
     part = body["input"][0]["content"][0]
     return part["text"], part["annotations"][0]["style"], body["generation_config"]["speech_config"][0]["voice"]
+
+
+@pytest.mark.parametrize(("language", "expected"), [
+    ("Burmese", "my-MM-ThihaNeural"),
+    ("English", "en-US-GuyNeural"),
+    ("Chinese (Mandarin)", "zh-CN-YunxiNeural"),
+    ("Thai", "th-TH-NiwatNeural"),
+])
+def test_edge_voice_follows_narration_language(language, expected):
+    assert voice_for_language(language, "my-MM-ThihaNeural") == expected
+
+
+def test_edge_voice_keeps_selected_voice_when_language_matches():
+    assert voice_for_language("Thai", "th-TH-PremwadeeNeural") == "th-TH-PremwadeeNeural"
 
 
 def test_story_sets_voice_and_tones(ctx, api):
