@@ -731,6 +731,11 @@ Both test suites use temporary data folders and an in-memory key store.
 
 ## What's new
 
+**2.0.2** (`v2.0.2`)
+
+- Added StoryMaker, a local-first YouTube storytelling studio with project cards, script sections, teleprompter preparation, camera/microphone preview, and browser recording.
+- Added an iPad-inspired launcher wallpaper picker with local persistence.
+
 **2.0.1** (`v2.0.1`)
 
 - **Short-form cold opens:** the Story model compares mystery, emotional, and conflict hooks, checks each against timestamped subtitles and scene boundaries, and recommends an opening with an overlay. Strategy and ending-spoiler avoidance are configurable; the Story tab shows alternatives and first-minute pacing.

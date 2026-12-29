@@ -79,6 +79,7 @@
 }
 
 .app-icon--recap { background: linear-gradient(145deg, #b5a3ff, #7549f0 54%, #4321ad); }
+.app-icon--story { background: linear-gradient(145deg, #ffd99b, #f17868 54%, #8b315f); }
 .app-icon--subtitles { background: linear-gradient(145deg, #85e9da, #098c90 54%, #01576c); }
 .app-icon--portrait { background: linear-gradient(145deg, #fac295, #da6980 54%, #933c69); }
 
@@ -124,8 +125,31 @@
   letter-spacing: -0.07em;
 }
 
+.app-story {
+  font-size: 2.8rem;
+  line-height: 1;
+  text-shadow: 0 0 1rem #fff8;
+}
+
 .workspace-app-name { font-weight: 650; }
 .workspace-app-description { color: #c1c2d4; font-size: 0.8rem; line-height: 1.4; }
+
+.story-maker-shell {
+  min-height: calc(100svh - 7rem);
+  border-radius: 1.5rem;
+  background: radial-gradient(circle at 85% 0%, #5c3d7133, transparent 34%), #10131f;
+}
+
+.story-maker-sidebar {
+  background: #0b0d16aa;
+  border-right: 1px solid #ffffff12;
+}
+
+.story-maker-tab[aria-current="true"] {
+  background: linear-gradient(100deg, #7655f044, transparent);
+  color: white;
+  box-shadow: inset 2px 0 #a78bfa;
+}
 
 .workspace-dock {
   display: flex;

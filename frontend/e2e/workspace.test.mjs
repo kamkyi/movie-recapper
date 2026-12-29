@@ -89,6 +89,21 @@ test("the launcher and utility links work on a narrow screen", async (t) => {
   await page.getByRole("heading", { name: "System" }).waitFor();
 });
 
+test("StoryMaker creates a project and opens the script, preparation, and record flow", async (t) => {
+  const page = await openPage(t, { width: 390, height: 844 });
+  await page.getByRole("link", { name: /StoryMaker/ }).click();
+  await page.getByRole("heading", { name: "Tell a story worth watching." }).waitFor();
+  await page.getByRole("button", { name: "Create a story" }).click();
+  await page.getByLabel("Project title").fill("A brave little story");
+  await page.getByRole("button", { name: /Continue to camera setup/ }).click();
+  await page.getByRole("heading", { name: "Set your stage" }).waitFor();
+  await page.getByRole("button", { name: /Start recording/ }).click();
+  await page.getByRole("heading", { name: "Tell it naturally" }).waitFor();
+  await page.getByRole("button", { name: "Save and exit" }).click();
+  await page.getByRole("heading", { name: "Your stories" }).waitFor();
+  await page.getByText("A brave little story", { exact: true }).waitFor();
+});
+
 test("settings search finds advanced options, saves per section and resets defaults", async (t) => {
   const page = await openPage(t);
   await page.getByRole("link", { name: "Settings" }).click();

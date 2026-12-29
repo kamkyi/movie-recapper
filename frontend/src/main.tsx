@@ -9,6 +9,7 @@ import Projects from "./pages/Projects";
 import Settings from "./pages/Settings";
 import Subtitles from "./pages/Subtitles";
 import System from "./pages/System";
+import StoryMaker from "./pages/StoryMaker";
 
 function WorkspaceLayout() {
   const project = useMatch("/p/:slug");
@@ -21,6 +22,7 @@ function WorkspaceLayout() {
           <Link to="/" className="mr-2 shrink-0 rounded-md px-3 py-2 text-sm font-semibold hover:bg-zinc-900">← Home</Link>
           <NavLink to="/projects" className={(state) => link({ isActive: state.isActive || !!project })}
             aria-current={project ? "location" : undefined}>Movie Recapper</NavLink>
+          <NavLink to="/story-maker" className={link}>StoryMaker</NavLink>
           <NavLink to="/subtitles" className={link}>Subtitle Editor</NavLink>
           <NavLink to="/lip-sync" className={link}>Lip Sync Studio</NavLink>
           <NavLink to="/settings" className={link}>Settings</NavLink>
@@ -39,6 +41,7 @@ createRoot(document.getElementById("root")!).render(
         <Route path="/" element={<Home />} />
         <Route element={<WorkspaceLayout />}>
           <Route path="/projects" element={<Projects />} />
+          <Route path="/story-maker" element={<StoryMaker />} />
           <Route path="/p/:slug" element={<Project />} />
           <Route path="/subtitles" element={<Subtitles />} />
           <Route path="/lip-sync" element={<LipSync />} />
