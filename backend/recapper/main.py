@@ -10,7 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from recapper.api import look, projects, settings, story, storymaker, studio, system, ws
+from recapper.api import bloopers, look, projects, settings, story, storymaker, studio, system, ws
 from recapper.core import db, secrets
 from recapper.core.config import ROOT
 from recapper.jobs.events import bus
@@ -96,6 +96,7 @@ def create_app() -> FastAPI:
     app.include_router(projects.router)
     app.include_router(story.router)
     app.include_router(storymaker.router)
+    app.include_router(bloopers.router)
     app.include_router(studio.router)
     app.include_router(look.router)
     app.include_router(ws.router)

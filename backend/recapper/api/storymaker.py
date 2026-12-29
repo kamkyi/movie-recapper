@@ -25,6 +25,8 @@ class ProjectPatch(BaseModel):
     edit_plan: dict[str, Any] | None = None
     suggestions: list[dict[str, Any]] | None = None
     render: dict[str, Any] | None = None
+    bloopers: list[dict[str, Any]] | None = None
+    exports: dict[str, Any] | None = None
 
 
 class ScriptGenerateIn(BaseModel):
@@ -125,7 +127,8 @@ def recording_file(project_id: str, recording_id: str) -> FileResponse:
     root = storymaker.project_dir(project_id).resolve()
     if root not in path.parents or not path.is_file():
         raise HTTPException(404, "Recording not found")
-    return FileResponse(path, media_type="video/webm")
+    media_type = "video/mp4" if path.suffix.lower() == ".mp4" else "video/webm"
+    return FileResponse(path, media_type=media_type)
 
 
 @router.post("/projects/{project_id}/transcribe")

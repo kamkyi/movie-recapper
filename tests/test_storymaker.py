@@ -2,7 +2,7 @@ from fastapi.testclient import TestClient
 import subprocess
 
 from recapper.main import app
-from recapper.services import storymaker
+from recapper.services import bloopers, storymaker
 
 
 def test_transcript_analysis_detects_fillers_pauses_repeats_and_incomplete():
@@ -15,6 +15,17 @@ def test_transcript_analysis_detects_fillers_pauses_repeats_and_incomplete():
     assert result["pauses"][0]["seconds"] == 2.0
     assert result["repeats"][0]["repeats_cue"] == 0
     assert result["incomplete"][0]["cue"] == 0
+
+
+def test_blooper_classifier_keeps_categories_and_requires_approval():
+    clips = bloopers.classify_cues([
+        {"start": 0, "end": 1, "text": "Um, I forgot the line"},
+        {"start": 1, "end": 2, "text": "Haha, wait"},
+        {"start": 2, "end": 3, "text": "The phone interrupted us"},
+    ])
+    assert [clip["category"] for clip in clips] == ["hesitation", "funny reaction", "unexpected interruption"]
+    assert all(clip["included"] is False for clip in clips)
+    assert all(0 <= clip["confidence"] <= 1 for clip in clips)
 
 
 def test_suggestion_decisions_build_non_destructive_plan(tmp_path, monkeypatch):

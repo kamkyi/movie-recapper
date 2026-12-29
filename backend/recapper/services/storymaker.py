@@ -90,7 +90,7 @@ def update_project(project_id: str, patch: dict[str, Any]) -> dict[str, Any]:
     project = get_project(project_id)
     if not project:
         raise FileNotFoundError(project_id)
-    allowed = {"title", "idea", "status", "settings", "scenes", "edit_plan", "suggestions", "render"}
+    allowed = {"title", "idea", "status", "settings", "scenes", "edit_plan", "suggestions", "render", "bloopers", "exports"}
     for key, value in patch.items():
         if key in allowed:
             project[key] = value
