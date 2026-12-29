@@ -35,6 +35,12 @@ class ScriptGenerateIn(BaseModel):
     style: str = "Personal story"
 
 
+class RenderIn(BaseModel):
+    captions: bool = True
+    eye_contact: str = "Off"
+    recording_id: str | None = None
+
+
 def _project(project_id: str) -> dict[str, Any]:
     project = storymaker.get_project(project_id)
     if not project:
@@ -154,9 +160,10 @@ def decide_suggestions(project_id: str, body: list[dict[str, Any]]) -> dict[str,
 
 
 @router.post("/projects/{project_id}/render")
-def render(project_id: str) -> dict[str, Any]:
+def render(project_id: str, body: RenderIn | None = None) -> dict[str, Any]:
     project = _project(project_id)
-    render = storymaker.render_project(project)
+    body = body or RenderIn()
+    render = storymaker.render_project(project, captions=body.captions, recording_id=body.recording_id, eye_contact=body.eye_contact)
     render["edit_plan"] = project.get("edit_plan", {})
     storymaker.update_project(project_id, {"render": render, "status": "Exported"})
     return render

@@ -731,6 +731,10 @@ Both test suites use temporary data folders and an in-memory key store.
 
 ## What's new
 
+**2.0.5** (`v2.0.5`)
+
+- Added conservative post-recording eye-contact correction with Off/Low/Medium/High strengths, face/eye confidence gating, and original-source preservation.
+
 **2.0.4** (`v2.0.4`)
 
 - Replaced StoryMaker's render placeholder with actual FFmpeg output generation from preserved recordings, optional burned-in captions, and accepted cut/pause concatenation.

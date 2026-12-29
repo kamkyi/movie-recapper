@@ -387,7 +387,7 @@ export const api = {
   storyMakerTranscribe: (id: string, recordingId?: string) => request<StoryMakerProject["transcript"]>(`/api/story-maker/projects/${id}/transcribe${recordingId ? `?recording_id=${recordingId}` : ""}`, { method: "POST" }),
   storyMakerSuggestions: (id: string) => request<StoryMakerSuggestion[]>(`/api/story-maker/projects/${id}/suggestions`, { method: "POST" }),
   storyMakerDecide: (id: string, suggestions: StoryMakerSuggestion[]) => request<{ accepted: number; rejected: number; edit_plan: Record<string, unknown> }>(`/api/story-maker/projects/${id}/suggestions`, json("PUT", suggestions)),
-  storyMakerRender: (id: string) => request<{ status: string; original_preserved: boolean; provider: string; output?: string; warning?: string }>(`/api/story-maker/projects/${id}/render`, { method: "POST" }),
+  storyMakerRender: (id: string, body: { captions: boolean; eye_contact: string }) => request<{ status: string; original_preserved: boolean; provider: string; output?: string; warning?: string; eye_contact?: { applied: boolean; frames_corrected: number; reason: string } }>(`/api/story-maker/projects/${id}/render`, json("POST", body)),
 };
 
 export type SystemInfo = {

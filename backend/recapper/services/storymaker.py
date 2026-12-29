@@ -207,7 +207,7 @@ def transcribe_project(project: dict[str, Any], recording_id: str | None = None)
     return mock_transcript(project) | {"provider": "mock-whisper", "warning": "Whisper returned no cues.", "recording_id": recording_id}
 
 
-def render_project(project: dict[str, Any], *, captions: bool = True, recording_id: str | None = None) -> dict[str, Any]:
+def render_project(project: dict[str, Any], *, captions: bool = True, recording_id: str | None = None, eye_contact: str = "Off") -> dict[str, Any]:
     """Render a new file from the original recording; never replaces the source."""
     source = _recording_path(project, recording_id)
     if not source:
@@ -215,11 +215,19 @@ def render_project(project: dict[str, Any], *, captions: bool = True, recording_
     render_dir = project_dir(project["id"]) / "renders"
     render_dir.mkdir(parents=True, exist_ok=True)
     output = render_dir / "storymaker-final.mp4"
-    args: list[str] = ["-i", str(source)]
+    processed_source = source
+    eye_meta = {"applied": False, "reason": "disabled", "frames_corrected": 0}
+    if eye_contact.lower() != "off":
+        from recapper.services.eye_contact import correct_video
+        eye_path = render_dir / "eye-contact-video.mp4"
+        eye_meta = correct_video(source, eye_path, eye_contact)
+        if eye_meta.get("applied") and eye_path.is_file():
+            processed_source = eye_path
+    args: list[str] = ["-i", str(processed_source)]
     filter_complex: str | None = None
     maps = ["-map", "0:v:0", "-map", "0:a?"]
     try:
-        duration = ffmpeg.probe(source).get("duration", 0.0)
+        duration = ffmpeg.probe(processed_source).get("duration", 0.0)
     except Exception as exc:
         return {"status": "failed", "provider": "ffmpeg", "original_preserved": True, "output": None, "warning": str(exc)[:300]}
     cuts = sorted((item for item in (project.get("edit_plan") or {}).get("cuts", []) if item.get("end", 0) > item.get("start", 0)), key=lambda item: item["start"])
@@ -256,7 +264,7 @@ def render_project(project: dict[str, Any], *, captions: bool = True, recording_
         ffmpeg.run_quiet(args)
     except Exception as exc:
         return {"status": "failed", "provider": "ffmpeg", "original_preserved": True, "output": None, "warning": str(exc)[:300]}
-    return {"status": "done", "provider": "ffmpeg", "original_preserved": True, "output": str(output.relative_to(project_dir(project["id"]))), "eye_contact": "not_applied"}
+    return {"status": "done", "provider": "ffmpeg", "original_preserved": True, "output": str(output.relative_to(project_dir(project["id"]))), "eye_contact": eye_meta}
 
 
 def delete_project(project_id: str) -> bool:
