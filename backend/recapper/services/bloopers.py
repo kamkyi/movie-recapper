@@ -84,7 +84,18 @@ def render(project: dict[str, Any], clips: list[dict[str, Any]], vertical: bool 
     parts = []
     for i, clip in enumerate(approved):
         start, end = float(clip["start"]), float(clip["end"])
-        vf = ",scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280" if vertical else ""
+        filters = []
+        if clip.get("captions", True) and clip.get("transcript"):
+            from recapper.pipeline.transcribe import srt
+            caption_file = out_dir / f"clip-{i:03d}.srt"
+            srt.write(caption_file, [srt.Cue(0, max(0.1, end - start), str(clip["transcript"]))])
+            caption_path = caption_file.as_posix().replace(":", "\\:")
+            filters.append(f"subtitles={caption_path}")
+        if (clip.get("effects") or {}).get("zoom"):
+            filters.append("scale=iw*1.08:ih*1.08,crop=iw/1.08:ih/1.08")
+        if vertical:
+            filters.append("scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280")
+        vf = ("," + ",".join(filters)) if filters else ""
         parts.append(f"[0:v]trim=start={start:.3f}:end={end:.3f},setpts=PTS-STARTPTS{vf}[v{i}]")
         parts.append(f"[0:a]atrim=start={start:.3f}:end={end:.3f},asetpts=PTS-STARTPTS[a{i}]")
     joined = "".join(f"[v{i}][a{i}]" for i in range(len(approved)))

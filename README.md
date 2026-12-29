@@ -731,6 +731,10 @@ Both test suites use temporary data folders and an in-memory key store.
 
 ## What's new
 
+**2.0.7** (`v2.0.7`)
+
+- Bloopers exports now burn approved captions and apply approved per-clip zoom effects while preserving all raw footage.
+
 **2.0.6** (`v2.0.6`)
 
 - Added Bloopers & Outtakes with approval-required detection, category/confidence timeline, editable clip ranges and titles, captions/effects controls, raw recording preservation, standard compilation export, and vertical short-form export.
