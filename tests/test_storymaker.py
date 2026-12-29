@@ -1,0 +1,49 @@
+from fastapi.testclient import TestClient
+
+from recapper.main import app
+from recapper.services import storymaker
+
+
+def test_transcript_analysis_detects_fillers_pauses_repeats_and_incomplete():
+    result = storymaker.analyze_transcript([
+        {"start": 0, "end": 1, "text": "Um, this is the beginning"},
+        {"start": 3, "end": 4, "text": "This is the beginning"},
+        {"start": 4, "end": 5, "text": "And then it changed..."},
+    ])
+    assert result["fillers"][0]["word"] == "um"
+    assert result["pauses"][0]["seconds"] == 2.0
+    assert result["repeats"][0]["repeats_cue"] == 0
+    assert result["incomplete"][0]["cue"] == 0
+
+
+def test_suggestion_decisions_build_non_destructive_plan(tmp_path, monkeypatch):
+    monkeypatch.setenv("RECAP_DATA_DIR", str(tmp_path))
+    from recapper.core.config import get_settings
+    get_settings.cache_clear()
+    project = storymaker.create_project("Test story")
+    suggestions = [{"id": "a", "kind": "cut", "status": "accepted"}, {"id": "b", "kind": "broll", "status": "rejected"}]
+    updated = storymaker.update_project(project["id"], {"suggestions": suggestions, "edit_plan": {"cuts": [suggestions[0]], "effects": []}})
+    assert updated["edit_plan"]["cuts"][0]["id"] == "a"
+    assert updated["recordings"] == []
+
+
+def test_storymaker_api_preserves_recording_and_review_plan():
+    with TestClient(app) as client:
+        created = client.post("/api/story-maker/projects", json={"title": "API story", "idea": "A test idea"})
+        assert created.status_code == 200
+        project = created.json()
+        project_id = project["id"]
+        updated = client.put(f"/api/story-maker/projects/{project_id}", json={"scenes": [{"id": "s1", "title": "Opening", "text": "Um, this is a test story", "note": "pause"}]})
+        assert updated.status_code == 200
+        upload = client.post(f"/api/story-maker/projects/{project_id}/recordings", files={"file": ("take.webm", b"webm fixture", "video/webm")}, data={"metadata": '{"camera":"fixture"}'})
+        assert upload.status_code == 200
+        assert upload.json()["bytes"] == len(b"webm fixture")
+        transcript = client.post(f"/api/story-maker/projects/{project_id}/transcribe").json()
+        assert transcript["fillers"][0]["word"] == "um"
+        suggestions = client.post(f"/api/story-maker/projects/{project_id}/suggestions").json()
+        assert suggestions
+        suggestions[0]["status"] = "accepted"
+        decision = client.put(f"/api/story-maker/projects/{project_id}/suggestions", json=suggestions).json()
+        assert decision["accepted"] == 1
+        rendered = client.post(f"/api/story-maker/projects/{project_id}/render").json()
+        assert rendered["original_preserved"] is True

@@ -100,6 +100,7 @@ test("StoryMaker creates a project and opens the script, preparation, and record
   await page.getByRole("button", { name: /Start recording/ }).click();
   await page.getByRole("heading", { name: "Tell it naturally" }).waitFor();
   await page.getByRole("button", { name: "Save and exit" }).click();
+  await page.getByRole("button", { name: "Projects" }).click();
   await page.getByRole("heading", { name: "Your stories" }).waitFor();
   await page.getByText("A brave little story", { exact: true }).waitFor();
 });

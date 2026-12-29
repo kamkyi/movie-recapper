@@ -731,6 +731,10 @@ Both test suites use temporary data folders and an in-memory key store.
 
 ## What's new
 
+**2.0.3** (`v2.0.3`)
+
+- Completed StoryMaker Phases 2–4 with persistent local recording storage, transcript diagnostics, Ollama/local script generation, review decisions, non-destructive edit plans, and render review controls.
+
 **2.0.2** (`v2.0.2`)
 
 - Added StoryMaker, a local-first YouTube storytelling studio with project cards, script sections, teleprompter preparation, camera/microphone preview, and browser recording.

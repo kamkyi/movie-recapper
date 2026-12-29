@@ -10,7 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from recapper.api import look, projects, settings, story, studio, system, ws
+from recapper.api import look, projects, settings, story, storymaker, studio, system, ws
 from recapper.core import db, secrets
 from recapper.core.config import ROOT
 from recapper.jobs.events import bus
@@ -19,6 +19,18 @@ from recapper.services.projects import register_demo
 
 DIST = ROOT / "frontend" / "dist"
 log = logging.getLogger("recapper")
+
+
+def app_version() -> str:
+    """Prefer the checked-in project version so source checkouts don't use stale editable metadata."""
+    pyproject = ROOT / "pyproject.toml"
+    try:
+        match = re.search(r'^version\s*=\s*"([^"]+)"', pyproject.read_text(encoding="utf-8"), re.MULTILINE)
+        if match:
+            return match.group(1)
+    except OSError:
+        pass
+    return version("recapper")
 
 
 @asynccontextmanager
@@ -70,7 +82,7 @@ def create_app() -> FastAPI:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     for h in logging.getLogger().handlers:
         h.addFilter(MaskSecrets())
-    app = FastAPI(title="Movie Recapper", version=version("recapper"), lifespan=lifespan)
+    app = FastAPI(title="Movie Recapper", version=app_version(), lifespan=lifespan)
 
     @app.middleware("http")
     async def local_only(request: Request, call_next):
@@ -83,6 +95,7 @@ def create_app() -> FastAPI:
     app.include_router(settings.router)
     app.include_router(projects.router)
     app.include_router(story.router)
+    app.include_router(storymaker.router)
     app.include_router(studio.router)
     app.include_router(look.router)
     app.include_router(ws.router)
