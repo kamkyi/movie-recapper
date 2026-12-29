@@ -125,9 +125,7 @@ def recording_file(project_id: str, recording_id: str) -> FileResponse:
 @router.post("/projects/{project_id}/transcribe")
 def transcribe(project_id: str, recording_id: str | None = None) -> dict[str, Any]:
     project = _project(project_id)
-    # The real Whisper engine can be plugged in here without changing the review contract.
-    transcript = storymaker.mock_transcript(project)
-    transcript["recording_id"] = recording_id
+    transcript = storymaker.transcribe_project(project, recording_id)
     storymaker.update_project(project_id, {"transcript": transcript, "status": "Review"})
     return transcript
 
@@ -158,6 +156,17 @@ def decide_suggestions(project_id: str, body: list[dict[str, Any]]) -> dict[str,
 @router.post("/projects/{project_id}/render")
 def render(project_id: str) -> dict[str, Any]:
     project = _project(project_id)
-    render = {"status": "ready", "provider": "non-destructive-plan", "original_preserved": True, "output": None, "edit_plan": project.get("edit_plan", {})}
+    render = storymaker.render_project(project)
+    render["edit_plan"] = project.get("edit_plan", {})
     storymaker.update_project(project_id, {"render": render, "status": "Exported"})
     return render
+
+
+@router.get("/projects/{project_id}/rendered")
+def rendered(project_id: str) -> FileResponse:
+    project = _project(project_id)
+    output = (storymaker.project_dir(project_id) / ((project.get("render") or {}).get("output") or "")).resolve()
+    root = storymaker.project_dir(project_id).resolve()
+    if root not in output.parents or not output.is_file():
+        raise HTTPException(404, "Rendered video is not available")
+    return FileResponse(output, media_type="video/mp4", filename=output.name)

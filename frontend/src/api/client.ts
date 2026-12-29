@@ -63,7 +63,7 @@ export type Project = {
 };
 
 export type StoryMakerSuggestion = { id: string; kind: string; status: "pending" | "accepted" | "rejected"; title: string; reason: string; start?: number; end?: number; scene?: number };
-export type StoryMakerProject = { id: string; title: string; idea: string; status: string; updated_at: string; settings: Record<string, string>; scenes: { id: string; title: string; text: string; note: string }[]; recordings: { id: string; file: string; bytes: number; created_at: string }[]; transcript: { fillers: { word: string; start: number }[]; pauses: { seconds: number; start: number; end: number }[]; repeats: { text: string; start: number }[]; incomplete: { text: string; start: number }[] } | null; suggestions: StoryMakerSuggestion[]; edit_plan: Record<string, unknown>; render: { status: string; original_preserved: boolean; provider: string } | null };
+export type StoryMakerProject = { id: string; title: string; idea: string; status: string; updated_at: string; settings: Record<string, string>; scenes: { id: string; title: string; text: string; note: string }[]; recordings: { id: string; file: string; bytes: number; created_at: string }[]; transcript: { fillers: { word: string; start: number }[]; pauses: { seconds: number; start: number; end: number }[]; repeats: { text: string; start: number }[]; incomplete: { text: string; start: number }[] } | null; suggestions: StoryMakerSuggestion[]; edit_plan: Record<string, unknown>; render: { status: string; original_preserved: boolean; provider: string; output?: string; warning?: string } | null };
 
 export type KeyInfo = { set: boolean; hint: string | null; source: string | null; saved: boolean };
 export type AiOption = { name: string; title: string; configured: boolean; usable: boolean; model: string };
@@ -387,7 +387,7 @@ export const api = {
   storyMakerTranscribe: (id: string, recordingId?: string) => request<StoryMakerProject["transcript"]>(`/api/story-maker/projects/${id}/transcribe${recordingId ? `?recording_id=${recordingId}` : ""}`, { method: "POST" }),
   storyMakerSuggestions: (id: string) => request<StoryMakerSuggestion[]>(`/api/story-maker/projects/${id}/suggestions`, { method: "POST" }),
   storyMakerDecide: (id: string, suggestions: StoryMakerSuggestion[]) => request<{ accepted: number; rejected: number; edit_plan: Record<string, unknown> }>(`/api/story-maker/projects/${id}/suggestions`, json("PUT", suggestions)),
-  storyMakerRender: (id: string) => request<{ status: string; original_preserved: boolean; provider: string }>(`/api/story-maker/projects/${id}/render`, { method: "POST" }),
+  storyMakerRender: (id: string) => request<{ status: string; original_preserved: boolean; provider: string; output?: string; warning?: string }>(`/api/story-maker/projects/${id}/render`, { method: "POST" }),
 };
 
 export type SystemInfo = {

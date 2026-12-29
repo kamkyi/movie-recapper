@@ -1,4 +1,5 @@
 from fastapi.testclient import TestClient
+import subprocess
 
 from recapper.main import app
 from recapper.services import storymaker
@@ -47,3 +48,15 @@ def test_storymaker_api_preserves_recording_and_review_plan():
         assert decision["accepted"] == 1
         rendered = client.post(f"/api/story-maker/projects/{project_id}/render").json()
         assert rendered["original_preserved"] is True
+
+
+def test_storymaker_render_creates_new_mp4_from_original(tmp_path):
+    source = tmp_path / "take.mp4"
+    subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=8:duration=1", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:v", "libx264", "-c:a", "aac", "-shortest", str(source)], check=True)
+    with TestClient(app) as client:
+        project = client.post("/api/story-maker/projects", json={"title": "Render story"}).json()
+        uploaded = client.post(f"/api/story-maker/projects/{project['id']}/recordings", files={"file": ("take.mp4", source.read_bytes(), "video/mp4")}, data={"metadata": "{}"}).json()
+        result = client.post(f"/api/story-maker/projects/{project['id']}/render").json()
+        assert result["status"] == "done"
+        assert result["original_preserved"] is True
+        assert client.get(f"/api/story-maker/projects/{project['id']}/rendered").status_code == 200

@@ -10,6 +10,7 @@ from typing import Any, Protocol
 from uuid import uuid4
 
 from recapper.core.config import get_settings
+from recapper.services import ffmpeg
 
 FILLERS = {"um", "uh", "eh", "emm", "erm", "hmm"}
 _WORD = re.compile(r"[\w']+", re.UNICODE)
@@ -173,6 +174,89 @@ def mock_script(idea: str, tone: str, language: str, duration: str, style: str) 
         {"id": uuid4().hex, "title": "The story", "text": f"This is a {tone.lower()} {style.lower()} in {language}. Start with the moment everything felt ordinary, then show the turn that made it matter.", "note": "Slow down on the turning point."},
         {"id": uuid4().hex, "title": "Conclusion", "text": "The lesson is simple: the moments we almost overlook are often the ones worth sharing.", "note": "Warm finish; leave a short pause before the final line."},
     ], "settings": {"tone": tone, "language": language, "duration": duration, "style": style}}
+
+
+def _recording_path(project: dict[str, Any], recording_id: str | None = None) -> Path | None:
+    recordings = project.get("recordings", [])
+    entry = next((item for item in reversed(recordings) if recording_id is None or item.get("id") == recording_id), None)
+    if not entry:
+        return None
+    path = (project_dir(project["id"]) / entry["file"]).resolve()
+    return path if path.is_file() else None
+
+
+def transcribe_project(project: dict[str, Any], recording_id: str | None = None) -> dict[str, Any]:
+    """Run the configured Whisper engine when available, otherwise use the deterministic fallback."""
+    media = _recording_path(project, recording_id)
+    if not media:
+        return mock_transcript(project) | {"provider": "mock-whisper", "warning": "No recording file was found."}
+    audio_dir = project_dir(project["id"]) / "audio"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    wav = audio_dir / f"{media.stem}.wav"
+    try:
+        if not wav.is_file():
+            ffmpeg.run_quiet(["-i", str(media), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)])
+        from recapper.pipeline.transcribe import engines
+        engine = engines.pick("auto")
+        cues, detected = engine.transcribe(wav, project.get("settings", {}).get("language", "auto"), lambda *_: None)
+        if cues:
+            cue_dicts = [cue.to_dict() for cue in cues]
+            return analyze_transcript(cue_dicts) | {"provider": engine.name, "language": detected, "recording_id": recording_id}
+    except Exception as exc:
+        return mock_transcript(project) | {"provider": "mock-whisper", "warning": str(exc)[:240], "recording_id": recording_id}
+    return mock_transcript(project) | {"provider": "mock-whisper", "warning": "Whisper returned no cues.", "recording_id": recording_id}
+
+
+def render_project(project: dict[str, Any], *, captions: bool = True, recording_id: str | None = None) -> dict[str, Any]:
+    """Render a new file from the original recording; never replaces the source."""
+    source = _recording_path(project, recording_id)
+    if not source:
+        return {"status": "planned", "provider": "non-destructive-plan", "original_preserved": True, "output": None, "warning": "No recording is available to render."}
+    render_dir = project_dir(project["id"]) / "renders"
+    render_dir.mkdir(parents=True, exist_ok=True)
+    output = render_dir / "storymaker-final.mp4"
+    args: list[str] = ["-i", str(source)]
+    filter_complex: str | None = None
+    maps = ["-map", "0:v:0", "-map", "0:a?"]
+    try:
+        duration = ffmpeg.probe(source).get("duration", 0.0)
+    except Exception as exc:
+        return {"status": "failed", "provider": "ffmpeg", "original_preserved": True, "output": None, "warning": str(exc)[:300]}
+    cuts = sorted((item for item in (project.get("edit_plan") or {}).get("cuts", []) if item.get("end", 0) > item.get("start", 0)), key=lambda item: item["start"])
+    if cuts and duration > 0:
+        keep: list[tuple[float, float]] = []
+        cursor = 0.0
+        for cut in cuts:
+            start, end = max(cursor, float(cut["start"])), min(duration, float(cut["end"]))
+            if start > cursor: keep.append((cursor, start))
+            cursor = max(cursor, end)
+        if cursor < duration: keep.append((cursor, duration))
+        if keep:
+            parts = []
+            for index, (start, end) in enumerate(keep):
+                parts += [f"[0:v]trim=start={start:.3f}:end={end:.3f},setpts=PTS-STARTPTS[v{index}]", f"[0:a]atrim=start={start:.3f}:end={end:.3f},asetpts=PTS-STARTPTS[a{index}]"]
+            joined = "".join(f"[v{i}][a{i}]" for i in range(len(keep)))
+            parts.append(f"{joined}concat=n={len(keep)}:v=1:a=1[vout][aout]")
+            filter_complex = ";".join(parts)
+            maps = ["-map", "[vout]", "-map", "[aout]"]
+    vf: list[str] = []
+    transcript = project.get("transcript") or {}
+    if captions and transcript.get("cues"):
+        from recapper.pipeline.transcribe import srt
+        subtitle_file = project_dir(project["id"]) / "transcript.srt"
+        srt.write(subtitle_file, [srt.Cue(float(c["start"]), float(c["end"]), str(c["text"])) for c in transcript["cues"]])
+        subtitle_path = subtitle_file.as_posix().replace(":", "\\:")
+        vf.append(f"subtitles={subtitle_path}")
+    if vf and not filter_complex:
+        args += ["-vf", ",".join(vf)]
+    if filter_complex:
+        args += ["-filter_complex", filter_complex]
+    args += [*maps, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "aac", "-movflags", "+faststart", str(output)]
+    try:
+        ffmpeg.run_quiet(args)
+    except Exception as exc:
+        return {"status": "failed", "provider": "ffmpeg", "original_preserved": True, "output": None, "warning": str(exc)[:300]}
+    return {"status": "done", "provider": "ffmpeg", "original_preserved": True, "output": str(output.relative_to(project_dir(project["id"]))), "eye_contact": "not_applied"}
 
 
 def delete_project(project_id: str) -> bool:

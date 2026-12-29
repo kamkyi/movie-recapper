@@ -731,6 +731,11 @@ Both test suites use temporary data folders and an in-memory key store.
 
 ## What's new
 
+**2.0.4** (`v2.0.4`)
+
+- Replaced StoryMaker's render placeholder with actual FFmpeg output generation from preserved recordings, optional burned-in captions, and accepted cut/pause concatenation.
+- StoryMaker now invokes the repository's configured Whisper engine when available and records a clear local fallback warning when it is not.
+
 **2.0.3** (`v2.0.3`)
 
 - Completed StoryMaker Phases 2–4 with persistent local recording storage, transcript diagnostics, Ollama/local script generation, review decisions, non-destructive edit plans, and render review controls.
