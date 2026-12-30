@@ -24,8 +24,7 @@ export default function Home() {
   return (
     <main className="workspace-home" style={{ background }}>
       <header className="workspace-heading">
-        <div><p className="workspace-kicker">{t("localCreator")}</p><h1>{t("mediaWorkspace")}</h1><p className="workspace-subtitle">{t("workspaceSubtitle")}</p></div>
-        <div className="workspace-status"><span className="workspace-status-dot" /> {t("ready")}</div>
+        <div className="workspace-status"><span className="workspace-status-dot" /><span><strong>{t("ready")}</strong><small>On this Mac</small></span></div>
       </header>
       <nav aria-label="Apps" className="workspace-apps">
         {apps.map((app) => (

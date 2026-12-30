@@ -80,7 +80,7 @@ test("the launcher and utility links work on a narrow screen", async (t) => {
   const { version } = JSON.parse(await readFile(join(root, "frontend", "package.json"), "utf8"));
   const api = await page.request.get("/openapi.json");
   assert.equal((await api.json()).info.version, version);
-  await page.getByRole("heading", { name: "Media workspace" }).waitFor();
+  await page.getByRole("link", { name: /Movie Recapper/ }).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.getByRole("link", { name: /Movie Recapper/ }).click();
   await page.getByRole("heading", { name: "Projects" }).waitFor();

@@ -735,6 +735,11 @@ Both test suites use temporary data folders and an in-memory key store.
 
 ## What's new
 
+**2.0.12** (`v2.0.12`)
+
+- Added StoryMaker project deletion from the project cards and made the eye-contact correction control prominent in the Render step with Off, Low, Medium, and High choices.
+- Standardized StoryMaker card actions and shared launcher alignment.
+
 **2.0.11** (`v2.0.11`)
 
 - Fixed StoryMaker camera and microphone tracks staying open after leaving preparation or recording; all media tracks are now stopped on unmount.

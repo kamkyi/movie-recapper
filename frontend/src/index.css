@@ -57,6 +57,9 @@ html[data-theme="light"] .input { background: #ffffff; color: #172033; }
 .workspace-heading { align-items: center; }
 .workspace-heading h1 { font-size: clamp(1.35rem, 2.5vw, 2rem); letter-spacing: -0.04em; }
 .workspace-kicker, .workspace-subtitle { display: none; }
+.workspace-status { gap: .55rem; padding: .45rem .7rem; }
+.workspace-status span:last-child { display: grid; gap: .05rem; line-height: 1.05; }
+.workspace-status small { color: #aeb4c8; font-size: .65rem; }
 .workspace-apps { grid-template-columns: repeat(4, minmax(5.5rem, 7rem)); justify-content: center; gap: 1.2rem 1.5rem; }
 .workspace-app { width: 7rem; padding: .6rem .25rem .8rem; gap: .3rem; }
 .workspace-app-description { display: none; }

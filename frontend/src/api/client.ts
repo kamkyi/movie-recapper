@@ -383,6 +383,7 @@ export const api = {
     ),
   storyMakerProjects: () => request<StoryMakerProject[]>("/api/story-maker/projects"),
   storyMakerCreate: (body: { title: string; idea?: string }) => request<StoryMakerProject>("/api/story-maker/projects", json("POST", body)),
+  storyMakerDelete: (id: string) => request<{ deleted: boolean }>(`/api/story-maker/projects/${id}`, { method: "DELETE" }),
   storyMakerUpdate: (id: string, body: Record<string, unknown>) => request<StoryMakerProject>(`/api/story-maker/projects/${id}`, json("PUT", body)),
   storyMakerGenerate: (id: string, body: { idea: string; tone: string; language: string; duration: string; style: string }) => request<{ provider: string; title: string; scenes: { id: string; title: string; text: string; note: string }[] }>(`/api/story-maker/projects/${id}/generate-script`, json("POST", body)),
   storyMakerUpload: (id: string, blob: Blob, filename: string, metadata: Record<string, unknown>) => {
