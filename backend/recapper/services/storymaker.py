@@ -90,7 +90,7 @@ def update_project(project_id: str, patch: dict[str, Any]) -> dict[str, Any]:
     project = get_project(project_id)
     if not project:
         raise FileNotFoundError(project_id)
-    allowed = {"title", "idea", "status", "settings", "scenes", "edit_plan", "suggestions", "render", "bloopers", "exports"}
+    allowed = {"title", "idea", "status", "settings", "scenes", "edit_plan", "suggestions", "render", "bloopers", "exports", "voice"}
     for key, value in patch.items():
         if key in allowed:
             project[key] = value
@@ -207,7 +207,8 @@ def transcribe_project(project: dict[str, Any], recording_id: str | None = None)
     return mock_transcript(project) | {"provider": "mock-whisper", "warning": "Whisper returned no cues.", "recording_id": recording_id}
 
 
-def render_project(project: dict[str, Any], *, captions: bool = True, recording_id: str | None = None, eye_contact: str = "Off") -> dict[str, Any]:
+def render_project(project: dict[str, Any], *, captions: bool = True, recording_id: str | None = None,
+                   eye_contact: str = "Off", voice: dict[str, Any] | None = None) -> dict[str, Any]:
     """Render a new file from the original recording; never replaces the source."""
     source = _recording_path(project, recording_id)
     if not source:
@@ -223,9 +224,23 @@ def render_project(project: dict[str, Any], *, captions: bool = True, recording_
         eye_meta = correct_video(source, eye_path, eye_contact)
         if eye_meta.get("applied") and eye_path.is_file():
             processed_source = eye_path
+    audio_source = processed_source
+    voice_meta: dict[str, Any] = {"provider": "original", "preset": "natural", "volume": 1.0}
+    requested_voice = voice or project.get("voice") or {}
+    if requested_voice and (str(requested_voice.get("preset", "natural")).lower() != "natural" or float(requested_voice.get("volume", 1.0)) != 1.0):
+        from recapper.services import voice_rvc
+        voice_file = render_dir / "voice-mix.wav"
+        try:
+            voice_meta = voice_rvc.process(processed_source, voice_file, preset=str(requested_voice.get("preset", "natural")), volume=float(requested_voice.get("volume", 1.0)), provider=str(requested_voice.get("provider", "local")))
+            audio_source = voice_file
+        except Exception as exc:
+            return {"status": "failed", "provider": "ffmpeg", "original_preserved": True, "output": None, "warning": f"Voice processing failed: {str(exc)[:240]}"}
     args: list[str] = ["-i", str(processed_source)]
+    if audio_source != processed_source:
+        args += ["-i", str(audio_source)]
+    audio_input = "1:a" if audio_source != processed_source else "0:a"
     filter_complex: str | None = None
-    maps = ["-map", "0:v:0", "-map", "0:a?"]
+    maps = ["-map", "0:v:0", "-map", f"{audio_input}?" ]
     try:
         duration = ffmpeg.probe(processed_source).get("duration", 0.0)
     except Exception as exc:
@@ -242,7 +257,7 @@ def render_project(project: dict[str, Any], *, captions: bool = True, recording_
         if keep:
             parts = []
             for index, (start, end) in enumerate(keep):
-                parts += [f"[0:v]trim=start={start:.3f}:end={end:.3f},setpts=PTS-STARTPTS[v{index}]", f"[0:a]atrim=start={start:.3f}:end={end:.3f},asetpts=PTS-STARTPTS[a{index}]"]
+                parts += [f"[0:v]trim=start={start:.3f}:end={end:.3f},setpts=PTS-STARTPTS[v{index}]", f"[{audio_input}]atrim=start={start:.3f}:end={end:.3f},asetpts=PTS-STARTPTS[a{index}]"]
             joined = "".join(f"[v{i}][a{i}]" for i in range(len(keep)))
             parts.append(f"{joined}concat=n={len(keep)}:v=1:a=1[vout][aout]")
             filter_complex = ";".join(parts)
@@ -264,7 +279,7 @@ def render_project(project: dict[str, Any], *, captions: bool = True, recording_
         ffmpeg.run_quiet(args)
     except Exception as exc:
         return {"status": "failed", "provider": "ffmpeg", "original_preserved": True, "output": None, "warning": str(exc)[:300]}
-    return {"status": "done", "provider": "ffmpeg", "original_preserved": True, "output": str(output.relative_to(project_dir(project["id"]))), "eye_contact": eye_meta}
+    return {"status": "done", "provider": "ffmpeg", "original_preserved": True, "output": str(output.relative_to(project_dir(project["id"]))), "eye_contact": eye_meta, "voice": voice_meta}
 
 
 def delete_project(project_id: str) -> bool:

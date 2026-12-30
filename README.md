@@ -482,6 +482,10 @@ Never commit `.env`. It is listed in `.gitignore`, together with `data/` and the
 | `RECAP_PORT` | `8765` | Dashboard port |
 | `RECAP_DATA_DIR` | `./data` | Projects and the SQLite database |
 | `RECAP_MODELS_DIR` | `./models` | Model files |
+| `RECAP_RVC_CLI` | unset | Optional local RVC command-line executable; local FFmpeg voice shaping remains the default |
+| `RECAP_RVC_MODEL` | unset | Optional local RVC model path used with `RECAP_RVC_CLI` |
+| `RECAP_VOICE_ENHANCER_URL` | unset | Optional cloud voice-enhancement endpoint accepting multipart `audio`, `preset`, and `volume` |
+| `RECAP_VOICE_ENHANCER_TOKEN` | unset | Optional bearer token for the configured cloud voice-enhancement endpoint; never committed |
 
 Hook strategy and ending-spoiler preference are app-wide or project-level settings, not environment variables.
 | `RECAP_OLLAMA` | `auto` | `off`: `recap.sh` never starts Ollama |
@@ -730,6 +734,11 @@ Both test suites use temporary data folders and an in-memory key store.
 ---
 
 ## What's new
+
+**2.0.9** (`v2.0.9`)
+
+- Added a low-memory StoryMaker voice mixer with Natural, Warm, Cold, Deep, and Bright presets, volume control, optional local RVC CLI/model integration, and an optional generic cloud voice-enhancer adapter. Local FFmpeg processing is the default on Apple Silicon and always writes a new track without replacing the raw recording.
+- Refined the iPad-inspired launcher with a creator-studio header, ready status, responsive dock, and persistent custom wallpaper upload.
 
 **2.0.8** (`v2.0.8`)
 

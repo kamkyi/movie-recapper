@@ -27,6 +27,7 @@ class ProjectPatch(BaseModel):
     render: dict[str, Any] | None = None
     bloopers: list[dict[str, Any]] | None = None
     exports: dict[str, Any] | None = None
+    voice: dict[str, Any] | None = None
 
 
 class ScriptGenerateIn(BaseModel):
@@ -41,6 +42,7 @@ class RenderIn(BaseModel):
     captions: bool = True
     eye_contact: str = "Off"
     recording_id: str | None = None
+    voice: dict[str, Any] = Field(default_factory=dict)
 
 
 def _project(project_id: str) -> dict[str, Any]:
@@ -166,10 +168,16 @@ def decide_suggestions(project_id: str, body: list[dict[str, Any]]) -> dict[str,
 def render(project_id: str, body: RenderIn | None = None) -> dict[str, Any]:
     project = _project(project_id)
     body = body or RenderIn()
-    render = storymaker.render_project(project, captions=body.captions, recording_id=body.recording_id, eye_contact=body.eye_contact)
+    render = storymaker.render_project(project, captions=body.captions, recording_id=body.recording_id, eye_contact=body.eye_contact, voice=body.voice)
     render["edit_plan"] = project.get("edit_plan", {})
     storymaker.update_project(project_id, {"render": render, "status": "Exported"})
     return render
+
+
+@router.get("/voice/status")
+def voice_status() -> dict[str, Any]:
+    from recapper.services import voice_rvc
+    return voice_rvc.status()
 
 
 @router.get("/projects/{project_id}/rendered")

@@ -35,6 +35,25 @@
   margin-inline: auto;
 }
 
+.workspace-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.workspace-kicker {
+  margin-bottom: .8rem;
+  color: #c9bfff;
+  font-size: .68rem;
+  font-weight: 750;
+  letter-spacing: .18em;
+}
+
+.workspace-subtitle { margin-top: .85rem; color: #c4c7d7; font-size: clamp(.9rem, 1.5vw, 1.05rem); }
+.workspace-status { display: flex; align-items: center; gap: .5rem; border: 1px solid #ffffff24; border-radius: 999px; padding: .55rem .8rem; color: #d7d9e6; background: #ffffff0d; font-size: .76rem; white-space: nowrap; }
+.workspace-status-dot { width: .45rem; height: .45rem; border-radius: 999px; background: #66e6b2; box-shadow: 0 0 .7rem #66e6b2; }
+
 .workspace-heading h1 {
   font-size: clamp(2.25rem, 5vw, 4.25rem);
   font-weight: 650;
@@ -54,7 +73,7 @@
   justify-items: center;
   align-content: start;
   gap: 0.4rem;
-  padding: 1rem 0.625rem;
+  padding: 1rem 0.625rem 1.25rem;
   border: 1px solid transparent;
   border-radius: 1.5rem;
   text-align: center;
@@ -65,6 +84,8 @@
   border-color: #ffffff29;
   background: #ffffff12;
 }
+
+.workspace-app:focus-visible { outline: 2px solid #c9bfff; outline-offset: 3px; }
 
 .app-icon {
   display: grid;
@@ -173,6 +194,14 @@
 
 .workspace-dock a:hover, .workspace-dock a:focus-visible { background: #ffffff24; }
 .workspace-dock a span { font-size: 1.1rem; line-height: 1; }
+
+@media (max-width: 640px) {
+  .workspace-heading { align-items: start; flex-direction: column; }
+  .workspace-status { align-self: start; }
+  .workspace-home { padding: 1.25rem; gap: 2rem; }
+  .workspace-apps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .workspace-dock { max-width: 100%; flex-wrap: wrap; justify-content: center; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .workspace-app { transition: none; }

@@ -2,7 +2,7 @@ from fastapi.testclient import TestClient
 import subprocess
 
 from recapper.main import app
-from recapper.services import bloopers, storymaker
+from recapper.services import bloopers, storymaker, voice_rvc
 
 
 def test_transcript_analysis_detects_fillers_pauses_repeats_and_incomplete():
@@ -26,6 +26,27 @@ def test_blooper_classifier_keeps_categories_and_requires_approval():
     assert [clip["category"] for clip in clips] == ["hesitation", "funny reaction", "unexpected interruption"]
     assert all(clip["included"] is False for clip in clips)
     assert all(0 <= clip["confidence"] <= 1 for clip in clips)
+
+
+def test_voice_mixer_uses_low_memory_local_preset_without_overwriting_source(tmp_path):
+    source = tmp_path / "voice.mp4"
+    output = tmp_path / "warm.wav"
+    subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=0.4", str(source)], check=True)
+    original = source.read_bytes()
+    result = voice_rvc.process(source, output, preset="warm", volume=0.8)
+    assert result["provider"] == "local-filter"
+    assert result["preset"] == "warm"
+    assert output.is_file() and output.stat().st_size > 0
+    assert source.read_bytes() == original
+
+
+def test_voice_status_exposes_optional_cloud_and_rvc_seams(monkeypatch):
+    monkeypatch.setenv("RECAP_VOICE_ENHANCER_URL", "https://voice.example.test/enhance")
+    monkeypatch.setenv("RECAP_RVC_CLI", "missing-rvc-cli")
+    status = voice_rvc.status()
+    assert status["cloud_configured"] is True
+    assert status["available"] is False
+    assert {item["id"] for item in status["presets"]} >= {"warm", "cold"}
 
 
 def test_suggestion_decisions_build_non_destructive_plan(tmp_path, monkeypatch):
@@ -71,6 +92,10 @@ def test_storymaker_render_creates_new_mp4_from_original(tmp_path):
         assert result["status"] == "done"
         assert result["original_preserved"] is True
         assert client.get(f"/api/story-maker/projects/{project['id']}/rendered").status_code == 200
+        voice_result = client.post(f"/api/story-maker/projects/{project['id']}/render", json={"voice": {"provider": "local", "preset": "warm", "volume": 0.85}}).json()
+        assert voice_result["status"] == "done"
+        assert voice_result["voice"]["preset"] == "warm"
+        assert voice_result["original_preserved"] is True
 
 
 def test_bloopers_render_applies_local_effects_without_overwriting_source(tmp_path, monkeypatch):
