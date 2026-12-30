@@ -731,6 +731,10 @@ Both test suites use temporary data folders and an in-memory key store.
 
 ## What's new
 
+**2.0.8** (`v2.0.8`)
+
+- Bloopers clip ordering and effect choices now persist; local export renders zoom, fades, generated sound effects, and background music without modifying the raw recording.
+
 **2.0.7** (`v2.0.7`)
 
 - Bloopers exports now burn approved captions and apply approved per-clip zoom effects while preserving all raw footage.

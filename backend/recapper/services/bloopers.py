@@ -82,6 +82,28 @@ def render(project: dict[str, Any], clips: list[dict[str, Any]], vertical: bool 
     out_dir.mkdir(parents=True, exist_ok=True)
     output = out_dir / ("bloopers-vertical.mp4" if vertical else "bloopers-compilation.mp4")
     parts = []
+    input_args = ["-i", str(source)]
+    input_count = 1
+    generated: dict[str, Path] = {}
+
+    def effect_asset(name: str, kind: str) -> Path:
+        """Create a tiny local effect asset once; no network or provider is required."""
+        assets = out_dir / "assets"
+        assets.mkdir(parents=True, exist_ok=True)
+        path = assets / f"{kind}-{name.lower().replace(' ', '-')}.wav"
+        if not path.exists():
+            frequency = {"pop": 880, "record-scratch": 180, "laugh-track": 520, "light": 220, "playful": 330}.get(name.lower().replace(" ", "-"), 260)
+            duration = 1.2 if kind == "sfx" else 30.0
+            ffmpeg.run_quiet(["-f", "lavfi", "-i", f"sine=frequency={frequency}:duration={duration}", "-ac", "2", "-ar", "44100", str(path)])
+        return path
+
+    def input_for(path: Path) -> int:
+        nonlocal input_count
+        input_args.extend(["-stream_loop", "-1", "-i", str(path)])
+        index = input_count
+        input_count += 1
+        return index
+
     for i, clip in enumerate(approved):
         start, end = float(clip["start"]), float(clip["end"])
         filters = []
@@ -91,16 +113,40 @@ def render(project: dict[str, Any], clips: list[dict[str, Any]], vertical: bool 
             srt.write(caption_file, [srt.Cue(0, max(0.1, end - start), str(clip["transcript"]))])
             caption_path = caption_file.as_posix().replace(":", "\\:")
             filters.append(f"subtitles={caption_path}")
-        if (clip.get("effects") or {}).get("zoom"):
+        effects = clip.get("effects") or {}
+        if effects.get("zoom"):
             filters.append("scale=iw*1.08:ih*1.08,crop=iw/1.08:ih/1.08")
         if vertical:
             filters.append("scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280")
+        duration = max(0.1, end - start)
+        transition = str(effects.get("transition", "cut")).lower()
+        if transition == "fade":
+            filters.extend([f"fade=t=in:st=0:d=0.15", f"fade=t=out:st={max(0.05, duration - 0.15):.3f}:d=0.15"])
         vf = ("," + ",".join(filters)) if filters else ""
         parts.append(f"[0:v]trim=start={start:.3f}:end={end:.3f},setpts=PTS-STARTPTS{vf}[v{i}]")
-        parts.append(f"[0:a]atrim=start={start:.3f}:end={end:.3f},asetpts=PTS-STARTPTS[a{i}]")
+        parts.append(f"[0:a]atrim=start={start:.3f}:end={end:.3f},asetpts=PTS-STARTPTS[a{i}base]")
+        audio_label = f"a{i}base"
+        sound = str(effects.get("sound_effect", "none"))
+        if sound.lower() != "none":
+            path = generated.setdefault(f"sfx:{sound}", effect_asset(sound, "sfx"))
+            idx = input_for(path)
+            parts.append(f"[{idx}:a]atrim=duration={duration:.3f},asetpts=PTS-STARTPTS,volume=0.35[sfx{i}]")
+            parts.append(f"[{audio_label}][sfx{i}]amix=inputs=2:duration=first:dropout_transition=0[a{i}]")
+            audio_label = f"a{i}"
+        else:
+            parts.append(f"[{audio_label}]anull[a{i}]")
     joined = "".join(f"[v{i}][a{i}]" for i in range(len(approved)))
     parts.append(f"{joined}concat=n={len(approved)}:v=1:a=1[v][a]")
-    args = ["-i", str(source), "-filter_complex", ";".join(parts), "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "aac", "-movflags", "+faststart", str(output)]
+    music = next((str((clip.get("effects") or {}).get("music", "none")) for clip in approved if str((clip.get("effects") or {}).get("music", "none")).lower() != "none"), "none")
+    if music.lower() != "none":
+        path = generated.setdefault(f"music:{music}", effect_asset(music, "music"))
+        idx = input_for(path)
+        parts.append(f"[{idx}:a]volume=0.08[music]")
+        parts.append("[a][music]amix=inputs=2:duration=first:dropout_transition=0[aout]")
+        audio_map = "[aout]"
+    else:
+        audio_map = "[a]"
+    args = [*input_args, "-filter_complex", ";".join(parts), "-map", "[v]", "-map", audio_map, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "aac", "-movflags", "+faststart", str(output)]
     try:
         ffmpeg.run_quiet(args)
     except Exception as exc:

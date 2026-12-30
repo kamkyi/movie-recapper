@@ -71,3 +71,20 @@ def test_storymaker_render_creates_new_mp4_from_original(tmp_path):
         assert result["status"] == "done"
         assert result["original_preserved"] is True
         assert client.get(f"/api/story-maker/projects/{project['id']}/rendered").status_code == 200
+
+
+def test_bloopers_render_applies_local_effects_without_overwriting_source(tmp_path, monkeypatch):
+    monkeypatch.setenv("RECAP_DATA_DIR", str(tmp_path))
+    from recapper.core.config import get_settings
+    get_settings.cache_clear()
+    source = tmp_path / "source.mp4"
+    subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=8:duration=1", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:v", "libx264", "-c:a", "aac", "-shortest", str(source)], check=True)
+    project = storymaker.create_project("Effects story")
+    target = storymaker.project_dir(project["id"]) / "recordings" / "take.mp4"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(source.read_bytes())
+    project["recordings"] = [{"id": "take", "file": "recordings/take.mp4"}]
+    result = bloopers.render(project, [{"id": "b", "start": 0, "end": 0.8, "transcript": "Haha", "included": True, "captions": False, "effects": {"zoom": True, "sound_effect": "Pop", "music": "Light", "transition": "Fade"}}])
+    assert result["status"] == "done"
+    assert (storymaker.project_dir(project["id"]) / result["output"]).is_file()
+    assert target.read_bytes() == source.read_bytes()
