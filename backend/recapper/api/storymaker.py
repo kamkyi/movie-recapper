@@ -169,6 +169,8 @@ def render(project_id: str, body: RenderIn | None = None) -> dict[str, Any]:
     project = _project(project_id)
     body = body or RenderIn()
     render = storymaker.render_project(project, captions=body.captions, recording_id=body.recording_id, eye_contact=body.eye_contact, voice=body.voice)
+    if render.get("warning") == "No recording is available to render.":
+        raise HTTPException(409, "No saved recording is available. Return to Record, retry the upload, and then render.")
     render["edit_plan"] = project.get("edit_plan", {})
     storymaker.update_project(project_id, {"render": render, "status": "Exported"})
     return render

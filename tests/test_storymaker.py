@@ -82,6 +82,14 @@ def test_storymaker_api_preserves_recording_and_review_plan():
         assert rendered["original_preserved"] is True
 
 
+def test_storymaker_render_requires_a_saved_recording():
+    with TestClient(app) as client:
+        project = client.post("/api/story-maker/projects", json={"title": "Missing take"}).json()
+        response = client.post(f"/api/story-maker/projects/{project['id']}/render")
+        assert response.status_code == 409
+        assert "retry the upload" in response.json()["detail"].lower()
+
+
 def test_storymaker_render_creates_new_mp4_from_original(tmp_path):
     source = tmp_path / "take.mp4"
     subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=8:duration=1", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:v", "libx264", "-c:a", "aac", "-shortest", str(source)], check=True)

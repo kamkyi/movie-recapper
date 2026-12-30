@@ -24,7 +24,7 @@ from recapper.core.config import get_settings
 log = logging.getLogger("recapper.secrets")
 
 SERVICE = "recapper"
-NAMES = ("anthropic_api_key", "openai_api_key", "gemini_api_key", "did_api_key", "pexels_api_key", "pixabay_api_key")
+NAMES = ("anthropic_api_key", "openai_api_key", "gemini_api_key", "gemini_api_keys", "did_api_key", "pexels_api_key", "pixabay_api_key")
 
 _lock = threading.Lock()
 _cache: dict[str, str | None] = {}
@@ -129,6 +129,47 @@ def _env(name: str) -> str | None:
 
 def get(name: str) -> str | None:
     return saved(name) or _env(name)
+
+
+def saved_many(name: str) -> list[str]:
+    """Saved credentials for providers that support rotation (currently Gemini)."""
+    _check(name)
+    raw = saved(name)
+    if not raw:
+        return []
+    try:
+        values = json.loads(raw)
+    except (TypeError, json.JSONDecodeError):
+        values = [raw]
+    return [str(v).strip() for v in values if str(v).strip()] if isinstance(values, list) else []
+
+
+def get_many(name: str, legacy: str | None = None) -> list[str]:
+    values = saved_many(name)
+    if values:
+        return values
+    if legacy:
+        old = get(legacy)
+        if old:
+            return [old]
+    env = _env(name)
+    if env:
+        try:
+            parsed = json.loads(env)
+            if isinstance(parsed, list):
+                return [str(v).strip() for v in parsed if str(v).strip()]
+        except json.JSONDecodeError:
+            return [item.strip() for item in env.replace("\n", ",").split(",") if item.strip()]
+        return [env]
+    return []
+
+
+def set_many(name: str, values: list[str]) -> None:
+    _check(name)
+    clean = list(dict.fromkeys(v.strip() for v in values if v.strip()))
+    if not clean:
+        raise ValueError("At least one key is required")
+    set(name, json.dumps(clean))
 
 
 def source(name: str) -> str | None:

@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr | None = None
     openai_api_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
+    gemini_api_keys: SecretStr | None = None  # optional comma-separated or JSON list for free-tier rotation
     did_api_key: SecretStr | None = None
     # Free stock video for B-roll (see recapper.services.stock).
     pexels_api_key: SecretStr | None = None

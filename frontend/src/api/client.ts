@@ -67,7 +67,7 @@ export type BlooperClip = { id: string; start: number; end: number; transcript: 
 export type VoiceStatus = { available: boolean; provider: string; model_configured: boolean; cli_configured: boolean; cloud_configured: boolean; memory_mode: string; presets: { id: string; label: string }[] };
 export type StoryMakerProject = { id: string; title: string; idea: string; status: string; updated_at: string; settings: Record<string, string>; voice?: { provider: string; preset: string; volume: number }; scenes: { id: string; title: string; text: string; note: string }[]; recordings: { id: string; file: string; bytes: number; created_at: string }[]; transcript: { fillers: { word: string; start: number }[]; pauses: { seconds: number; start: number; end: number }[]; repeats: { text: string; start: number }[]; incomplete: { text: string; start: number }[] } | null; suggestions: StoryMakerSuggestion[]; bloopers?: BlooperClip[]; edit_plan: Record<string, unknown>; render: { status: string; original_preserved: boolean; provider: string; output?: string; warning?: string; voice?: { provider: string; preset: string; volume: number } } | null };
 
-export type KeyInfo = { set: boolean; hint: string | null; source: string | null; saved: boolean };
+export type KeyInfo = { set: boolean; hint: string | null; source: string | null; saved: boolean; count?: number; hints?: string[] };
 export type AiOption = { name: string; title: string; configured: boolean; usable: boolean; model: string };
 export type AiTask = {
   task: string;
@@ -348,7 +348,10 @@ export const api = {
   logoInfo: (slug: string) => request<LogoInfo>(`/api/projects/${slug}/logo/info`),
   deleteLogo: (slug: string) => request<LogoInfo>(`/api/projects/${slug}/logo`, { method: "DELETE" }),
   saveKey: (provider: string, key: string) => request<SettingsView>("/api/settings/keys", json("PUT", { provider, key })),
+  saveGeminiKeys: (keys: string[]) => request<SettingsView>("/api/settings/keys/gemini", json("PUT", { keys })),
+  addGeminiKeys: (keys: string[]) => request<SettingsView>("/api/settings/keys/gemini", json("POST", { keys })),
   deleteKey: (provider: string) => request<SettingsView>(`/api/settings/keys/${provider}`, { method: "DELETE" }),
+  deleteGeminiKeys: () => request<SettingsView>("/api/settings/keys/gemini/all", { method: "DELETE" }),
   srt: (slug: string) => request<{ file: string | null; cues: Cue[] }>(`/api/projects/${slug}/srt`),
   saveSrt: (slug: string, cues: Cue[]) => request<{ saved: number }>(`/api/projects/${slug}/srt`, json("PUT", cues)),
   system: () => request<SystemInfo>("/api/system"),

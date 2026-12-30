@@ -1,6 +1,7 @@
 """Google Gemini generateContent over HTTP."""
 import base64
 import logging
+import threading
 import time
 
 import httpx
@@ -23,7 +24,11 @@ class GeminiProvider:
     vision = True
 
     def _key(self) -> str | None:
-        return secrets.get("gemini_api_key")
+        keys = self._keys()
+        if not keys:
+            return None
+        with self._key_lock:
+            return keys[self.__class__._key_index % len(keys)]
 
     def configured(self) -> bool:
         return self._key() is not None
@@ -32,6 +37,11 @@ class GeminiProvider:
     BUSY_SECONDS = 600
     MAX_MODELS = 3
     _busy: dict[str, float] = {}         # model -> when to try it again
+    _key_index = 0
+    _key_lock = threading.Lock()
+
+    def _keys(self) -> list[str]:
+        return secrets.get_many("gemini_api_keys", "gemini_api_key")
 
     def model(self) -> str:
         m = llm_models.effective("gemini")
@@ -43,18 +53,37 @@ class GeminiProvider:
         return self._busy.get(model, 0.0) > time.monotonic()
 
     def complete(self, *args, **kw) -> str:
+        keys = self._keys()
+        attempted_keys: set[str] = set()
         for left in range(self.MAX_MODELS - 1, -1, -1):
             used = self.model()
             try:
                 return self._complete(*args, **kw)
             except GeminiBusy as e:
+                attempted_keys.add(self._key())
+                if len(keys) > 1 and len(attempted_keys) < len(keys):
+                    self._rotate_key()
+                    log.warning("Gemini key rate-limited; rotating to the next configured key")
+                    continue
                 if llm_models.pinned("gemini"):
                     raise
                 self._busy[used] = time.monotonic() + self.BUSY_SECONDS
                 if not left or self._is_busy(self.model()):
                     raise
                 log.warning("Gemini: %s is busy, using %s for a while (%s)", used, self.model(), str(e)[:80])
+            except LLMError as e:
+                if ("HTTP 401" in str(e) or "HTTP 403" in str(e)) and len(keys) > 1:
+                    attempted_keys.add(self._key())
+                    if len(attempted_keys) < len(keys):
+                        self._rotate_key()
+                        log.warning("Gemini key rejected; rotating to the next configured key")
+                        continue
+                raise
         raise AssertionError("unreachable")
+
+    def _rotate_key(self) -> None:
+        with self._key_lock:
+            self.__class__._key_index += 1
 
     def _complete(self, system: str, user: str, json_schema: dict | None = None,
                  effort: str = "medium", max_tokens: int = 16000,
@@ -97,6 +126,8 @@ class GeminiProvider:
                     raise GeminiBusy(f"Gemini: connection failed {lost} times: {e}") from e
                 time.sleep(wait)
                 continue
+            if r.status_code == 429 and len(self._keys()) > 1:
+                return r
             if r.status_code not in (429, 500, 503) or wait is None:
                 return r
             time.sleep(wait)
@@ -110,4 +141,7 @@ class GeminiProvider:
                                                        for b in images or []), {"text": user}]}],
             "generationConfig": gen,
         }
-        return httpx.post(url, json=body, timeout=self.TIMEOUT, headers={"x-goog-api-key": self._key()})
+        key = self._key()
+        if not key:
+            raise LLMError("Gemini: no API key configured")
+        return httpx.post(url, json=body, timeout=self.TIMEOUT, headers={"x-goog-api-key": key})

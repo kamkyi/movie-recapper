@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { api, type SystemInfo } from "../api/client";
+import { usePreferences } from "../preferences";
 
 export default function System() {
+  const { t } = usePreferences();
   const [s, setS] = useState<SystemInfo | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -12,11 +14,21 @@ export default function System() {
   const m = s.models;
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold">System</h1>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div><div className="text-xs font-semibold uppercase tracking-[0.2em] text-indigo-400">CREATOR SYSTEM DASHBOARD</div><h1 className="mt-1 text-3xl font-semibold tracking-tight">{t("system")}</h1><p className="mt-1 text-sm text-zinc-400">A clear view of the local engines powering your studio.</p></div>
+        <span className="rounded-full border border-emerald-800 bg-emerald-950/40 px-3 py-1 text-xs text-emerald-300">● Local-first</span>
+      </div>
 
       {h.warnings.map((w) => (
         <div key={w} className="rounded-md border border-red-800 bg-red-950/50 p-3 text-sm text-red-200">{w}</div>
       ))}
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Metric icon="⌘" label="Machine" value={h.os.machine} detail={h.cpu.name} />
+        <Metric icon="◌" label="Memory" value={h.ram_gb ? `${h.ram_gb} GB RAM` : "Unknown"} detail={`${h.cpu.cores} CPU cores`} />
+        <Metric icon="▶" label="Video" value={h.best_encoder} detail="Best available encoder" />
+        <Metric icon="✦" label="Speech" value={s.transcription.auto_pick ?? "Algorithm only"} detail={`${s.transcription.engines.filter((e) => e.available).length} engines available`} />
+      </div>
 
       <div className="grid gap-4 md:grid-cols-2">
         <section className="card space-y-2 text-sm">
@@ -98,4 +110,8 @@ function KV({ k, v, ok }: { k: string; v: string; ok?: boolean }) {
       </span>
     </div>
   );
+}
+
+function Metric({ icon, label, value, detail }: { icon: string; label: string; value: string; detail: string }) {
+  return <section className="rounded-xl border border-zinc-800 bg-gradient-to-br from-zinc-900 to-zinc-950 p-4 shadow-lg shadow-black/10"><div className="flex items-center gap-2 text-xs uppercase tracking-wider text-zinc-500"><span className="grid h-7 w-7 place-items-center rounded-lg bg-indigo-500/15 text-base text-indigo-300">{icon}</span>{label}</div><div className="mt-3 truncate text-lg font-semibold text-zinc-100" title={value}>{value}</div><div className="mt-1 truncate text-xs text-zinc-500" title={detail}>{detail}</div></section>;
 }

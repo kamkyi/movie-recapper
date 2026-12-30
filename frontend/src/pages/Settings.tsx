@@ -183,6 +183,8 @@ export default function Settings() {
                       </div>
                       <span className={`text-xs ${p.configured ? "text-emerald-400" : "text-zinc-500"}`}>{p.configured ? "● running" : "not running"}</span>
                     </div>
+                  ) : p.name === "gemini" ? (
+                    <GeminiKeys key={p.name} info={keys.gemini} onChange={apply} onTest={() => runTest("gemini")} testing={testing} />
                   ) : (
                     <KeyRow key={p.name} provider={p} info={keys[p.name]} onChange={apply}
                       onTest={() => runTest(p.name)} testing={testing} />
@@ -499,6 +501,47 @@ function KeyRow({ provider, info, onChange, onTest, testing }: {
         </form>
       </div>
       {error && <div className="mt-1 text-xs text-red-400">{error}</div>}
+    </div>
+  );
+}
+
+function GeminiKeys({ info, onChange, onTest, testing }: {
+  info?: KeyInfo; onChange: (s: SettingsView) => void; onTest: () => void; testing: boolean;
+}) {
+  const [values, setValues] = useState([""]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const count = info?.count ?? (info?.set ? 1 : 0);
+  const add = async () => {
+    const keys = values.map((value) => value.trim()).filter(Boolean);
+    if (!keys.length) return;
+    setBusy(true); setError("");
+    try {
+      onChange(await api.addGeminiKeys(keys));
+      setValues([""]);
+      onTest();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="rounded border border-indigo-900/60 bg-indigo-950/20 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div><div className="font-medium">Gemini (Google) · key rotation</div><div className="text-xs text-zinc-400">{count ? `${count} key${count === 1 ? "" : "s"} saved` : "No keys saved yet"}. Keys are encrypted and never shown again.</div></div>
+        <span className="text-xs text-emerald-300">{count ? "● ready" : "not configured"}</span>
+      </div>
+      {info?.hints?.length ? <div className="mt-2 flex flex-wrap gap-1.5">{info.hints.map((hint, index) => <span key={`${hint}-${index}`} className="rounded bg-zinc-900 px-2 py-1 font-mono text-[11px] text-zinc-400">API {index + 1} {hint}</span>)}</div> : null}
+      <div className="mt-3 space-y-2">
+        {values.map((value, index) => <input key={index} className="input w-full" type="password" autoComplete="off" placeholder={`Paste Gemini API key ${count + index + 1}`} value={value} onChange={(e) => setValues((old) => old.map((v, i) => i === index ? e.target.value : v))} />)}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button type="button" className="btn-ghost" onClick={() => setValues((old) => [...old, ""])}>＋ Add another key</button>
+        <button type="button" className="btn" disabled={busy || !values.some(Boolean)} onClick={add}>{busy ? "Saving…" : "Save keys"}</button>
+        {count > 0 && <button type="button" className="btn-ghost text-red-300" onClick={async () => onChange(await api.deleteGeminiKeys())}>Remove all</button>}
+        <button type="button" className="btn-ghost" disabled={testing || !count} onClick={onTest}>{testing ? "Testing…" : "Test rotation"}</button>
+      </div>
+      <p className="mt-2 text-xs text-zinc-500">When Gemini returns quota or key errors, the next key is tried automatically. Work then falls back to another configured provider if all Gemini keys are unavailable.</p>
+      {error && <div role="alert" className="mt-2 text-xs text-red-300">{error}</div>}
     </div>
   );
 }

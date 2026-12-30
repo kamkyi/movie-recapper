@@ -18,6 +18,17 @@
   }
 }
 
+html[data-theme="light"] body { background: #f3f4f6; color: #172033; }
+html[data-theme="light"] .bg-zinc-950 { background-color: #ffffff !important; }
+html[data-theme="light"] .bg-zinc-900 { background-color: #f8fafc !important; }
+html[data-theme="light"] .bg-zinc-800 { background-color: #e5e7eb !important; }
+html[data-theme="light"] .border-zinc-800 { border-color: #d7dce5 !important; }
+html[data-theme="light"] .border-zinc-700 { border-color: #c5ccd8 !important; }
+html[data-theme="light"] .text-zinc-200, html[data-theme="light"] .text-zinc-300 { color: #334155 !important; }
+html[data-theme="light"] .text-zinc-400, html[data-theme="light"] .text-zinc-500 { color: #64748b !important; }
+html[data-theme="light"] .text-white { color: #172033 !important; }
+html[data-theme="light"] .input { background: #ffffff; color: #172033; }
+
 .workspace-home {
   display: grid;
   grid-template-rows: auto 1fr auto;

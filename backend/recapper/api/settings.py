@@ -30,12 +30,17 @@ PROVIDER_KEYS = {"claude": "anthropic_api_key", "openai": "openai_api_key", "gem
 
 def keys_view() -> dict:
     """Which keys are set and where from. Never the key itself: only its last 4 characters."""
-    return {
+    result = {
         "backend": secrets.backend_label(),
         "keys": {prov: {"set": secrets.get(name) is not None, "hint": secrets.hint(name),
                         "source": secrets.source(name), "saved": secrets.saved(name) is not None}
                  for prov, name in PROVIDER_KEYS.items()},
     }
+    gemini = secrets.get_many("gemini_api_keys", "gemini_api_key")
+    result["keys"]["gemini"].update({"set": bool(gemini), "count": len(gemini),
+                                      "hints": ["…" + key[-4:] if len(key) > 8 else "…" for key in gemini],
+                                      "saved": bool(secrets.saved("gemini_api_keys") or secrets.saved("gemini_api_key"))})
+    return result
 
 
 @router.get("")
@@ -110,6 +115,10 @@ class KeyIn(BaseModel):
     key: str
 
 
+class GeminiKeysIn(BaseModel):
+    keys: list[str]
+
+
 @router.put("/keys")
 async def save_key(body: KeyIn) -> dict:
     name = PROVIDER_KEYS.get(body.provider)
@@ -122,12 +131,41 @@ async def save_key(body: KeyIn) -> dict:
     return await get_settings_view()
 
 
+@router.put("/keys/gemini")
+async def save_gemini_keys(body: GeminiKeysIn) -> dict:
+    keys = list(dict.fromkeys(key.strip() for key in body.keys if key.strip()))
+    if not keys or any(len(key) < 10 or any(c.isspace() for c in key) for key in keys):
+        raise HTTPException(400, "Each Gemini API key must be non-empty and look valid")
+    await run_in_threadpool(secrets.set_many, "gemini_api_keys", keys)
+    return await get_settings_view()
+
+
+@router.post("/keys/gemini")
+async def add_gemini_keys(body: GeminiKeysIn) -> dict:
+    additions = list(dict.fromkeys(key.strip() for key in body.keys if key.strip()))
+    if not additions or any(len(key) < 10 or any(c.isspace() for c in key) for key in additions):
+        raise HTTPException(400, "Each Gemini API key must be non-empty and look valid")
+    existing = secrets.get_many("gemini_api_keys", "gemini_api_key")
+    await run_in_threadpool(secrets.set_many, "gemini_api_keys", existing + additions)
+    return await get_settings_view()
+
+
 @router.delete("/keys/{provider}")
 async def delete_key(provider: str) -> dict:
     name = PROVIDER_KEYS.get(provider)
     if not name:
         raise HTTPException(400, f"Unknown provider {provider}")
     await run_in_threadpool(secrets.delete, name)
+    return await get_settings_view()
+
+
+@router.delete("/keys/gemini/all")
+async def delete_gemini_keys() -> dict:
+    for name in ("gemini_api_keys", "gemini_api_key"):
+        try:
+            await run_in_threadpool(secrets.delete, name)
+        except KeyError:
+            pass
     return await get_settings_view()
 
 

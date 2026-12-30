@@ -735,6 +735,13 @@ Both test suites use temporary data folders and an in-memory key store.
 
 ## What's new
 
+**2.0.10** (`v2.0.10`)
+
+- Added dynamic Gemini API-key rotation. Multiple keys are encrypted/keychain-backed, masked in Settings, tried automatically on quota or authentication errors, and then fall back to the next configured provider.
+- Added persistent dark/light theme and English, Burmese, Thai, and Chinese shell controls, plus lightweight inline SVG launcher icons and refreshed creator-studio styling.
+
+Gemini keys can be added one at a time or in batches under **Settings → AI keys & models**. For headless setups, `GEMINI_API_KEYS` accepts a comma-separated or JSON list; `GEMINI_API_KEY` remains supported for one key.
+
 **2.0.9** (`v2.0.9`)
 
 - Added a low-memory StoryMaker voice mixer with Natural, Warm, Cold, Deep, and Bright presets, volume control, optional local RVC CLI/model integration, and an optional generic cloud voice-enhancer adapter. Local FFmpeg processing is the default on Apple Silicon and always writes a new track without replacing the raw recording.

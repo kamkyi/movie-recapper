@@ -61,6 +61,15 @@ export default function Project() {
     });
   }, [reload]);
 
+  // WebSockets are live updates, not the source of truth. Rehydrate from the
+  // persisted job rows while work is active so navigation, reconnects, or a
+  // missed event cannot make progress look lost.
+  useEffect(() => {
+    if (!jobs.some((j) => LIVE.includes(j.status))) return;
+    const timer = window.setInterval(reload, 5000);
+    return () => window.clearInterval(timer);
+  }, [jobs, reload]);
+
   useEffect(() => {
     if (!menu) return;
     const close = (e: MouseEvent) => !menuRef.current?.contains(e.target as Node) && setMenu(false);
