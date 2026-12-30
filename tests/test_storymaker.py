@@ -104,6 +104,86 @@ def test_storymaker_render_creates_new_mp4_from_original(tmp_path):
         assert voice_result["status"] == "done"
         assert voice_result["voice"]["preset"] == "warm"
         assert voice_result["original_preserved"] is True
+        assert voice_result["renderId"] != result["renderId"]
+        assert voice_result["output"] != result["output"]
+        assert client.get(result["outputFileUrl"]).status_code == 200
+        assert client.get(voice_result["outputFileUrl"]).status_code == 200
+        history = client.get(f"/api/story-maker/projects/{project['id']}/renders").json()
+        assert len(history) == 2
+        assert all(r["projectId"] == project["id"] for r in history)
+        other = client.post("/api/story-maker/projects", json={"title": "Other project"}).json()
+        assert client.get(f"/api/story-maker/projects/{other['id']}/rendered").status_code == 404
+        assert client.get(f"/api/story-maker/projects/{other['id']}/rendered?render_id={result['renderId']}").status_code == 404
+        assert client.get(f"/api/story-maker/projects/{other['id']}/recordings/{uploaded['id']}").status_code == 404
+
+
+def test_delete_confirmation_isolation_and_origin():
+    with TestClient(app) as client:
+        a = storymaker.create_project("Delete A")
+        b = storymaker.create_project("Keep B")
+        storymaker.save_recording(a["id"], "take.webm", b"A", {})
+        storymaker.save_recording(b["id"], "take.webm", b"B", {})
+        url = f"/api/story-maker/projects/{a['id']}"
+        assert client.delete(url).status_code == 400
+        assert storymaker.get_project(a["id"])
+        assert client.delete(url + "?confirmed=true", headers={"Origin": "https://untrusted.example"}).status_code == 403
+        assert client.delete(url + "?confirmed=true").status_code == 200
+        assert not storymaker.project_dir(a["id"]).exists()
+        assert storymaker.get_project(b["id"])
+        assert storymaker._recording_path(storymaker.get_project(b["id"])).read_bytes() == b"B"
+
+
+def test_delete_local_project_with_legacy_drive_metadata():
+    with TestClient(app) as client:
+        project = storymaker.create_project("Cloud project")
+        project["drive"] = {"folder_id": "unknown-cloud-folder"}
+        storymaker._write_json(storymaker.project_dir(project["id"]) / "project.json", project)
+        response = client.delete(f"/api/story-maker/projects/{project['id']}?confirmed=true")
+        assert response.status_code == 200
+        assert storymaker.get_project(project["id"]) is None
+
+
+def test_delete_filesystem_failure_can_retry(monkeypatch):
+    project = storymaker.create_project("Retry deletion")
+    storymaker.save_recording(project["id"], "take.webm", b"A", {})
+    original = storymaker.shutil.rmtree
+    def fail(_):
+        raise OSError("Disk unavailable")
+    monkeypatch.setattr(storymaker.shutil, "rmtree", fail)
+    with TestClient(app) as client:
+        url = f"/api/story-maker/projects/{project['id']}?confirmed=true"
+        assert client.delete(url).status_code == 503
+        assert storymaker.get_project(project["id"])
+        monkeypatch.setattr(storymaker.shutil, "rmtree", original)
+        assert client.delete(url).status_code == 200
+
+
+def test_render_failure_clears_preview_and_cannot_delete_during_render(monkeypatch):
+    project = storymaker.create_project("Failed render")
+    storymaker.save_recording(project["id"], "take.webm", b"fixture", {})
+    with TestClient(app) as client:
+        url = f"/api/story-maker/projects/{project['id']}"
+        def fail_render(project, **kwargs):
+            assert storymaker.get_project(project["id"])["render"]["status"] == "rendering"
+            assert client.get(url + "/rendered").status_code == 404
+            assert client.delete(url + "?confirmed=true").status_code == 409
+            raise RuntimeError("test failure")
+        monkeypatch.setattr(storymaker, "render_project", fail_render)
+        result = client.post(url + "/render").json()
+        assert result["status"] == "failed"
+        assert client.get(url).json()["status"] == "Review"
+        assert client.get(url + "/rendered").status_code == 404
+
+
+def test_project_paths_and_recording_paths_cannot_escape(tmp_path):
+    import pytest
+    with pytest.raises(ValueError):
+        storymaker.project_dir("../other")
+    project = storymaker.create_project("Isolated")
+    foreign = tmp_path / "foreign.mp4"
+    foreign.write_bytes(b"private")
+    project["recordings"] = [{"id": "bad", "file": str(foreign)}]
+    assert storymaker._recording_path(project) is None
 
 
 def test_bloopers_render_applies_local_effects_without_overwriting_source(tmp_path, monkeypatch):

@@ -95,8 +95,10 @@ test("StoryMaker creates a project and opens the script, preparation, and record
   await page.getByRole("heading", { name: "Tell a story worth watching." }).waitFor();
   await page.getByRole("button", { name: "Create a story" }).click();
   await page.getByLabel("Project title").fill("A brave little story");
+  await page.getByLabel("Story idea or existing draft").fill("My unchanged story draft.");
   await page.getByRole("button", { name: /Continue to camera setup/ }).click();
   await page.getByRole("heading", { name: "Set your stage" }).waitFor();
+  await page.getByText("My unchanged story draft.", { exact: true }).waitFor();
   await page.getByRole("button", { name: /Start recording/ }).click();
   await page.getByRole("heading", { name: "Tell it naturally" }).waitFor();
   await page.getByRole("button", { name: "Save and exit" }).click();
@@ -104,6 +106,230 @@ test("StoryMaker creates a project and opens the script, preparation, and record
   await page.getByRole("heading", { name: "Your stories" }).waitFor();
   await page.getByText("A brave little story", { exact: true }).waitFor();
 });
+
+test("StoryMaker scopes previews, late renders, refresh and confirmed deletion to a project", async (t) => {
+  const page = await openPage(t);
+  const makeProject = (id) => ({ id, title: `Isolation ${id}`, idea: "My story", status: "Review", updated_at: new Date().toISOString(), scenes: [], recordings: [{ id: `take-${id}`, file: "take.webm" }], render: null });
+  let projects = [makeProject("A"), makeProject("B")];
+  let release, started;
+  let pollStarted, releasePoll;
+  let holdPoll = false;
+  let renderNumber = 0;
+  let deleteCalls = 0;
+  let failDelete = false;
+  await page.route("**/api/story-maker/projects**", async route => {
+    const url = new URL(route.request().url());
+    const parts = url.pathname.split("/");
+    const id = parts[4];
+    const project = projects.find(p => p.id === id);
+    const send = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (route.request().method() === "DELETE") {
+      deleteCalls++;
+      assert.equal(url.searchParams.get("confirmed"), "true");
+      if (failDelete) return send({ detail: "Storage deletion failed; retry" }, 503);
+      projects = projects.filter(p => p.id !== id);
+      return send({ deleted: true });
+    }
+    if (parts[5] === "render") {
+      project.render = { status: "rendering", projectId: id };
+      started?.();
+      await new Promise(resolve => { release = resolve; });
+      project.render = { status: "done", projectId: id, renderId: `version-${++renderNumber}`, provider: "fixture", original_preserved: true };
+      return send(project.render);
+    }
+    if (parts[5] === "rendered") return route.fulfill({ status: 200, contentType: "video/mp4", body: Buffer.alloc(0) });
+    if (id === "A" && !parts[5] && route.request().method() === "GET" && holdPoll) {
+      pollStarted?.();
+      await new Promise(resolve => { releasePoll = resolve; });
+      holdPoll = false;
+      project.render = { status: "done", projectId: "A", renderId: "polled-version" };
+    }
+    if (route.request().method() === "PUT") Object.assign(project, route.request().postDataJSON());
+    return send(project || projects);
+  });
+  await page.getByRole("link", { name: /StoryMaker/ }).click();
+  const open = async id => {
+    await page.getByRole("button", { name: "Projects", exact: true }).click();
+    await page.getByRole("heading", { name: `Isolation ${id}`, exact: true }).click();
+    await page.getByRole("button", { name: "Render", exact: true }).click();
+  };
+  const begin = async () => {
+    const entered = new Promise(resolve => { started = resolve; });
+    await page.getByRole("button", { name: "Render YouTube video", exact: true }).click();
+    await entered;
+    assert.equal(await page.locator("main video").count(), 0);
+  };
+  await open("A"); await begin(); release();
+  const download = page.getByRole("link", { name: "Download final MP4" });
+  await download.waitFor();
+  const firstUrl = await download.getAttribute("href");
+  assert.match(firstUrl, /projects\/A\/rendered\?render_id=version-1/);
+  await begin(); release();
+  await page.waitForFunction(() => document.querySelector("main video")?.src.includes("version-2"));
+  assert.notEqual(await download.getAttribute("href"), firstUrl);
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("main video")?.src.includes("version-2"));
+  await open("B"); assert.equal(await page.locator("main video").count(), 0);
+  await open("A"); await begin();
+  await open("B");
+  const completed = page.waitForResponse(response => response.url().endsWith("/A/render"));
+  release(); await completed;
+  await page.getByRole("button", { name: "Render YouTube video", exact: true }).waitFor();
+  assert.equal(await page.locator("main video").count(), 0);
+  projects[0].render = { status: "rendering", projectId: "A" };
+  await open("A");
+  holdPoll = true;
+  const polling = new Promise(resolve => { pollStarted = resolve; });
+  await page.reload(); await polling;
+  await open("B");
+  const polled = page.waitForResponse(response => response.url().endsWith("/projects/A"));
+  releasePoll(); await polled;
+  assert.equal(await page.locator("main video").count(), 0);
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  const requestDelete = async () => {
+    await page.getByRole("button", { name: "Project options for Isolation A", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Delete project", exact: true }).click();
+  };
+  await requestDelete();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true }).click();
+  assert.equal(deleteCalls, 0);
+  failDelete = true;
+  await requestDelete();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete project", exact: true }).click();
+  await page.getByRole("alert").filter({ hasText: "Storage deletion failed" }).waitFor();
+  assert.ok(await page.getByRole("heading", { name: "Isolation A", exact: true }).isVisible());
+  failDelete = false;
+  await page.getByRole("dialog").getByRole("button", { name: "Delete project", exact: true }).click();
+  await page.getByRole("heading", { name: "Isolation A", exact: true }).waitFor({ state: "detached" });
+  await page.reload();
+  await page.getByRole("heading", { name: "Isolation B", exact: true }).waitFor();
+  assert.equal(await page.getByRole("heading", { name: "Isolation A", exact: true }).count(), 0);
+});
+
+test("StoryMaker three-dot menu deletes real local files only after confirmation", async (t) => {
+  const page = await openPage(t, { width: 390, height: 844 });
+  const create = async title => (await (await page.request.post("/api/story-maker/projects", { data: { title } })).json());
+  const project = await create("Delete local fixture");
+  const other = await create("Keep local fixture");
+  await page.request.post(`/api/story-maker/projects/${project.id}/recordings`, { multipart: { file: { name: "original.webm", mimeType: "video/webm", buffer: Buffer.from("owned fixture") } } });
+  const folder = join(data, "app", "storymaker", project.id);
+  await page.getByRole("link", { name: /StoryMaker/ }).click();
+  const menu = page.getByRole("button", { name: "Project options for Delete local fixture", exact: true });
+  await menu.click();
+  await page.keyboard.press("Escape");
+  assert.equal(await page.getByRole("menu").count(), 0);
+  await menu.click();
+  await page.getByRole("menuitem", { name: "Delete project" }).click();
+  const dialog = page.getByRole("dialog");
+  assert.match(await dialog.innerText(), /local files/);
+  assert.doesNotMatch(await dialog.innerText(), /Google Drive/);
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  assert.ok((await stat(folder)).isDirectory());
+  await menu.click();
+  await page.getByRole("menuitem", { name: "Delete project" }).click();
+  await dialog.getByRole("button", { name: "Delete project", exact: true }).click();
+  await dialog.waitFor({ state: "detached" });
+  await assert.rejects(stat(folder), { code: "ENOENT" });
+  assert.ok((await stat(join(data, "app", "storymaker", other.id))).isDirectory());
+  assert.equal(await page.evaluate(id => localStorage.getItem(`movie-recapper.story-maker.projects.${id}`), project.id), null);
+  await page.reload();
+  await page.getByRole("heading", { name: "Keep local fixture", exact: true }).waitFor();
+  assert.equal(await page.getByRole("heading", { name: "Delete local fixture", exact: true }).count(), 0);
+});
+
+test("StoryMaker releases preview, delayed permissions, recording and hidden-tab devices", async (t) => {
+  const page = await openPage(t);
+  await page.evaluate(() => {
+    window.cameraStreams = [];
+    window.cameraRequests = 0;
+    window.cameraDelay = false;
+    window.deliverCamera = null;
+    navigator.mediaDevices.getUserMedia = async () => {
+      window.cameraRequests++;
+      if (window.cameraDelay) await new Promise(resolve => { window.deliverCamera = resolve; });
+      const canvas = document.createElement("canvas");
+      canvas.width = 160; canvas.height = 90;
+      const ctx = canvas.getContext("2d");
+      const video = canvas.captureStream(10);
+      const audio = new AudioContext();
+      const destination = audio.createMediaStreamDestination();
+      const stream = new MediaStream([...video.getTracks(), ...destination.stream.getTracks()]);
+      const paint = () => { ctx.fillStyle = "#223344"; ctx.fillRect(0, 0, 160, 90); if (stream.active) requestAnimationFrame(paint); else void audio.close(); };
+      requestAnimationFrame(paint);
+      window.cameraStreams.push(stream);
+      return stream;
+    };
+  });
+  const off = () => page.waitForFunction(() => window.cameraStreams.every(s => s.getTracks().every(t => t.readyState === "ended")));
+  await page.getByRole("link", { name: /StoryMaker/ }).click();
+  await page.getByRole("button", { name: /New video project/ }).click();
+  await page.getByLabel("Story idea or existing draft").fill("Camera lifecycle test.");
+  await page.getByRole("button", { name: /Continue to camera setup/ }).click();
+  await page.getByRole("heading", { name: "Set your stage" }).waitFor();
+  assert.equal(await page.evaluate(() => window.cameraRequests), 0);
+  await page.getByRole("button", { name: "Enable camera preview", exact: true }).click();
+  await page.getByRole("button", { name: "Turn off camera preview", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Script", exact: true }).click();
+  await off();
+  await page.getByRole("button", { name: "Prepare", exact: true }).click();
+  await page.evaluate(() => { window.cameraDelay = true; });
+  await page.getByRole("button", { name: "Enable camera preview", exact: true }).click();
+  await page.waitForFunction(() => !!window.deliverCamera);
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await page.evaluate(() => { window.deliverCamera(); window.cameraDelay = false; });
+  await page.waitForFunction(() => window.cameraStreams.length === 2);
+  await off();
+  await page.getByRole("button", { name: "Prepare", exact: true }).click();
+  await page.getByRole("button", { name: "Enable camera preview", exact: true }).click();
+  await page.getByRole("button", { name: "Turn off camera preview", exact: true }).waitFor();
+  await page.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => true }); document.dispatchEvent(new Event("visibilitychange")); });
+  await off();
+  await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event("visibilitychange")); });
+  assert.equal(await page.evaluate(() => window.cameraRequests), 3);
+  await page.getByRole("button", { name: /Start recording/ }).click();
+  await page.getByRole("heading", { name: "Tell it naturally" }).waitFor();
+  assert.equal(await page.evaluate(() => window.cameraRequests), 3);
+  await page.getByRole("button", { name: /Start recording/ }).click();
+  await page.getByRole("button", { name: /Stop and save original/ }).waitFor();
+  await page.waitForFunction(() => document.querySelector("main video")?.readyState >= 2);
+  await page.getByRole("button", { name: /Stop and save original/ }).click();
+  await off();
+  await page.getByRole("heading", { name: "Make the good take great" }).waitFor();
+  await page.getByRole("button", { name: "Record", exact: true }).click();
+  await page.getByRole("button", { name: "Save and exit", exact: true }).click();
+  await page.getByRole("heading", { name: "Your stories", exact: true }).waitFor();
+  await off();
+  await page.getByRole("button", { name: "Prepare", exact: true }).click();
+  await page.getByRole("button", { name: "Enable camera preview", exact: true }).click();
+  await page.getByRole("button", { name: "Turn off camera preview", exact: true }).waitFor();
+  await page.getByRole("link", { name: "System", exact: true }).click();
+  await off();
+});
+
+for (const provider of ["Ollama", "Gemini"]) {
+  for (const outcome of ["success", "failure", "pending"]) {
+    test(`StoryMaker ${provider} ${outcome} does not block Continue`, async (t) => {
+      const page = await openPage(t);
+      await page.getByRole("link", { name: /StoryMaker/ }).click();
+      await page.getByRole("button", { name: /New video project/ }).click();
+      await page.getByLabel("Story idea or existing draft").fill("Original draft, exactly as written.");
+      let release;
+      const gate = new Promise((resolve) => { release = resolve; });
+      await page.route("**/refine", async (route) => {
+        if (outcome === "pending") await gate;
+        await route.fulfill({ status: outcome === "failure" ? 502 : 200, contentType: "application/json", body: JSON.stringify(outcome === "failure" ? { detail: "Unavailable" } : { text: "Refined dialogue.", provider: provider.toLowerCase() }) });
+      });
+      await page.getByRole("button", { name: `Refine with ${provider}` }).click();
+      if (outcome === "success") await page.getByLabel("Dialogue 1").filter({ visible: true }).waitFor();
+      if (outcome === "success") await page.waitForFunction(() => document.querySelector('[aria-label="Dialogue 1"]')?.value === "Refined dialogue.");
+      if (outcome === "failure") await page.getByText(/Refinement failed/).waitFor();
+      await page.getByRole("button", { name: /Continue to camera setup/ }).click();
+      await page.getByRole("heading", { name: "Set your stage" }).waitFor();
+      await page.getByText(outcome === "success" ? "Refined dialogue." : "Original draft, exactly as written.", { exact: true }).waitFor();
+      release();
+    });
+  }
+}
 
 test("settings search finds advanced options, saves per section and resets defaults", async (t) => {
   const page = await openPage(t);

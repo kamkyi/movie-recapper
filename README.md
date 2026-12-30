@@ -1,5 +1,31 @@
 # Movie Recapper
 
+StoryMaker project isolation: each project is stored under `data/storymaker/{projectId}`.
+Each main-video render has a unique `renders/{renderId}` directory and a persisted
+history record (`projectId`, `renderId`, `status`, `outputFileId`, `outputFileUrl`,
+`createdAt`). `outputFileId` is a local relative file identifier, not a Google Drive ID.
+`GET /api/story-maker/projects/{projectId}/renders` returns only that project's history;
+the rendered-video endpoint accepts `?render_id=...`. Failed renders do not become
+successful exports. Only one main render runs at a time to limit memory use.
+
+Deletion requires UI confirmation (API: `DELETE /api/story-maker/projects/{projectId}?confirmed=true`).
+It permanently removes local project files, retains the manifest on media-deletion
+failure for retry, and refuses deletion during a main render. The project list is
+authoritative on the server; deleted projects are removed from per-project browser caches.
+
+Use a StoryMaker card's **⋯ → Delete project** menu to open the local deletion
+confirmation dialog. Cancel leaves the project intact; errors remain in the dialog
+with a retry option. The selected project's browser cache is removed on success.
+Deletion concerns local storage only; no Google Drive API is involved.
+
+Camera and microphone access is opt-in: **Enable camera preview** in Prepare, or
+**Start recording** in Record. Both devices turn off after stopping a recording,
+leaving the camera screen, hiding the browser tab, or saving and exiting. A late
+permission response is released immediately if the camera session was cancelled.
+Returning to the app does not automatically reopen the camera.
+The application is single-user and local-first with host/origin checks; it has no
+multi-user authentication or ownership model and must not be exposed as a shared service.
+
 **Turn a feature film into a short, vertical, narrated recap video, on your own computer.**
 
 The local **Media workspace** opens to a tablet-style app launcher. Use **Movie Recapper** for narrated film recaps, **Subtitle Editor** to edit SRT files in your browser, or **Lip Sync Studio** to make a talking video from a photo and dialogue.
@@ -734,6 +760,8 @@ Both test suites use temporary data folders and an in-memory key store.
 ---
 
 ## What's new
+
+StoryMaker refinement is optional: enter a draft and continue directly to camera setup, or explicitly refine with Ollama or Gemini. Refinement errors preserve the original draft; leaving the editor ignores late refinement replies.
 
 **2.0.12** (`v2.0.12`)
 

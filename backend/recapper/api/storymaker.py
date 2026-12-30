@@ -24,7 +24,6 @@ class ProjectPatch(BaseModel):
     scenes: list[dict[str, Any]] | None = None
     edit_plan: dict[str, Any] | None = None
     suggestions: list[dict[str, Any]] | None = None
-    render: dict[str, Any] | None = None
     bloopers: list[dict[str, Any]] | None = None
     exports: dict[str, Any] | None = None
     voice: dict[str, Any] | None = None
@@ -45,8 +44,31 @@ class RenderIn(BaseModel):
     voice: dict[str, Any] = Field(default_factory=dict)
 
 
+class RefineIn(ScriptGenerateIn):
+    provider: str
+
+
+@router.post("/projects/{project_id}/refine")
+def refine(project_id: str, body: RefineIn) -> dict[str, str]:
+    _project(project_id)
+    if body.provider not in {"ollama", "gemini"} or not body.idea.strip():
+        raise HTTPException(400, "Choose Ollama or Gemini and enter a draft.")
+    from recapper.llm import registry
+    from recapper.llm.base import LLMError
+    try:
+        reply = registry.complete("Refine the supplied storytelling draft. Preserve its facts and language. Return only the refined dialogue.", body.idea, chosen=body.provider, max_tokens=1800)
+        if not reply.text.strip():
+            raise LLMError("Refinement returned empty text")
+        return {"text": reply.text, "provider": body.provider}
+    except LLMError as exc:
+        raise HTTPException(502, "Refinement unavailable. Your original draft is unchanged.") from exc
+
+
 def _project(project_id: str) -> dict[str, Any]:
-    project = storymaker.get_project(project_id)
+    try:
+        project = storymaker.get_project(project_id)
+    except ValueError as exc:
+        raise HTTPException(404, "StoryMaker project not found") from exc
     if not project:
         raise HTTPException(404, "StoryMaker project not found")
     return project
@@ -99,10 +121,20 @@ def generate_script(project_id: str, body: ScriptGenerateIn) -> dict[str, Any]:
 
 
 @router.delete("/projects/{project_id}")
-def delete(project_id: str) -> dict[str, bool]:
-    if not storymaker.delete_project(project_id):
-        raise HTTPException(404, "StoryMaker project not found")
-    return {"deleted": True}
+def delete(project_id: str, confirmed: bool = False) -> dict[str, bool]:
+    if not confirmed:
+        raise HTTPException(400, "Explicit deletion confirmation is required")
+    _project(project_id)
+    if not storymaker.media_operation_lock.acquire(blocking=False):
+        raise HTTPException(409, "A render is running. Retry deletion after it finishes.")
+    try:
+        if not storymaker.delete_project(project_id):
+            raise HTTPException(404, "StoryMaker project not found")
+        return {"deleted": True}
+    except (RuntimeError, OSError) as exc:
+        raise HTTPException(503, f"Project deletion failed; retry is available: {exc}") from exc
+    finally:
+        storymaker.media_operation_lock.release()
 
 
 @router.post("/projects/{project_id}/recordings")
@@ -168,12 +200,34 @@ def decide_suggestions(project_id: str, body: list[dict[str, Any]]) -> dict[str,
 def render(project_id: str, body: RenderIn | None = None) -> dict[str, Any]:
     project = _project(project_id)
     body = body or RenderIn()
-    render = storymaker.render_project(project, captions=body.captions, recording_id=body.recording_id, eye_contact=body.eye_contact, voice=body.voice)
-    if render.get("warning") == "No recording is available to render.":
+    if not storymaker._recording_path(project, body.recording_id):
         raise HTTPException(409, "No saved recording is available. Return to Record, retry the upload, and then render.")
-    render["edit_plan"] = project.get("edit_plan", {})
-    storymaker.update_project(project_id, {"render": render, "status": "Exported"})
-    return render
+    if not storymaker.media_operation_lock.acquire(blocking=False):
+        raise HTTPException(409, "Another render is running. Retry after it finishes.")
+    try:
+        project = _project(project_id)
+        render_id = storymaker.uuid4().hex
+        record = {"projectId": project_id, "renderId": render_id, "createdAt": storymaker._now(), "status": "rendering", "outputFileId": None, "outputFileUrl": None, "provider": "ffmpeg", "original_preserved": True}
+        history = [*project.get("renders", []), record]
+        storymaker.update_project(project_id, {"render": record, "renders": history, "status": "Processing"})
+        try:
+            result = storymaker.render_project(project, captions=body.captions, recording_id=body.recording_id, eye_contact=body.eye_contact, voice=body.voice, render_id=render_id)
+        except Exception:
+            result = {"status": "failed", "warning": "Rendering failed. Retry the render; original footage is preserved."}
+        record = {**record, **result, "edit_plan": project.get("edit_plan", {})}
+        patch: dict[str, Any] = {}
+        if record["status"] == "done":
+            record.update(outputFileId=record["output"], outputFileUrl=f"/api/story-maker/projects/{project_id}/rendered?render_id={render_id}")
+            patch["latest_successful_render_id"] = render_id
+        storymaker.update_project(project_id, {**patch, "render": record, "renders": [*history[:-1], record], "status": "Exported" if record["status"] == "done" else "Review"})
+        return record
+    finally:
+        storymaker.media_operation_lock.release()
+
+
+@router.get("/projects/{project_id}/renders")
+def render_history(project_id: str) -> list[dict[str, Any]]:
+    return _project(project_id).get("renders", [])
 
 
 @router.get("/voice/status")
@@ -183,10 +237,13 @@ def voice_status() -> dict[str, Any]:
 
 
 @router.get("/projects/{project_id}/rendered")
-def rendered(project_id: str) -> FileResponse:
+def rendered(project_id: str, render_id: str | None = None) -> FileResponse:
     project = _project(project_id)
-    output = (storymaker.project_dir(project_id) / ((project.get("render") or {}).get("output") or "")).resolve()
+    record = next((r for r in project.get("renders", []) if r.get("renderId") == render_id and r.get("projectId") == project_id), None) if render_id else project.get("render")
+    if not record or record.get("status") != "done":
+        raise HTTPException(404, "Rendered video is not available")
+    output = (storymaker.project_dir(project_id) / (record.get("output") or "")).resolve()
     root = storymaker.project_dir(project_id).resolve()
     if root not in output.parents or not output.is_file():
         raise HTTPException(404, "Rendered video is not available")
-    return FileResponse(output, media_type="video/mp4", filename=output.name)
+    return FileResponse(output, media_type="video/mp4", filename=output.name, headers={"Cache-Control": "no-store"})

@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import re
 import shutil
+from functools import wraps
+from threading import RLock, Lock
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol
@@ -14,6 +16,18 @@ from recapper.services import ffmpeg
 
 FILLERS = {"um", "uh", "eh", "emm", "erm", "hmm"}
 _WORD = re.compile(r"[\w']+", re.UNICODE)
+_storage_lock = RLock()
+# Only one heavy render at a time on low-memory computers. Deletion shares this
+# gate so an in-flight render cannot recreate a deleted project directory.
+media_operation_lock = Lock()
+
+
+def serialized(function):
+    @wraps(function)
+    def wrapped(*args, **kwargs):
+        with _storage_lock:
+            return function(*args, **kwargs)
+    return wrapped
 
 
 class ScriptProvider(Protocol):
@@ -45,7 +59,12 @@ def root() -> Path:
 
 
 def project_dir(project_id: str) -> Path:
-    return root() / project_id
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", project_id):
+        raise ValueError("Invalid project ID")
+    path = root() / project_id
+    if path.is_symlink():
+        raise ValueError("Project directory cannot be a symbolic link")
+    return path
 
 
 def _write_json(path: Path, value: Any) -> None:
@@ -83,14 +102,15 @@ def create_project(title: str = "Untitled YouTube story", idea: str = "") -> dic
 
 def get_project(project_id: str) -> dict[str, Any] | None:
     data = _read_json(project_dir(project_id) / "project.json", None)
-    return data if isinstance(data, dict) else None
+    return data if isinstance(data, dict) and data.get("id") == project_id else None
 
 
+@serialized
 def update_project(project_id: str, patch: dict[str, Any]) -> dict[str, Any]:
     project = get_project(project_id)
     if not project:
         raise FileNotFoundError(project_id)
-    allowed = {"title", "idea", "status", "settings", "scenes", "edit_plan", "suggestions", "render", "bloopers", "exports", "voice"}
+    allowed = {"title", "idea", "status", "settings", "scenes", "edit_plan", "suggestions", "render", "renders", "latest_successful_render_id", "bloopers", "exports", "voice"}
     for key, value in patch.items():
         if key in allowed:
             project[key] = value
@@ -99,6 +119,7 @@ def update_project(project_id: str, patch: dict[str, Any]) -> dict[str, Any]:
     return project
 
 
+@serialized
 def save_recording(project_id: str, filename: str, data: bytes, metadata: dict[str, Any]) -> dict[str, Any]:
     project = get_project(project_id)
     if not project:
@@ -182,7 +203,7 @@ def _recording_path(project: dict[str, Any], recording_id: str | None = None) ->
     if not entry:
         return None
     path = (project_dir(project["id"]) / entry["file"]).resolve()
-    return path if path.is_file() else None
+    return path if project_dir(project["id"]).resolve() in path.parents and path.is_file() else None
 
 
 def transcribe_project(project: dict[str, Any], recording_id: str | None = None) -> dict[str, Any]:
@@ -208,12 +229,12 @@ def transcribe_project(project: dict[str, Any], recording_id: str | None = None)
 
 
 def render_project(project: dict[str, Any], *, captions: bool = True, recording_id: str | None = None,
-                   eye_contact: str = "Off", voice: dict[str, Any] | None = None) -> dict[str, Any]:
+                   eye_contact: str = "Off", voice: dict[str, Any] | None = None, render_id: str | None = None) -> dict[str, Any]:
     """Render a new file from the original recording; never replaces the source."""
     source = _recording_path(project, recording_id)
     if not source:
         return {"status": "planned", "provider": "non-destructive-plan", "original_preserved": True, "output": None, "warning": "No recording is available to render."}
-    render_dir = project_dir(project["id"]) / "renders"
+    render_dir = project_dir(project["id"]) / "renders" / (render_id or uuid4().hex)
     render_dir.mkdir(parents=True, exist_ok=True)
     output = render_dir / "storymaker-final.mp4"
     processed_source = source
@@ -282,9 +303,23 @@ def render_project(project: dict[str, Any], *, captions: bool = True, recording_
     return {"status": "done", "provider": "ffmpeg", "original_preserved": True, "output": str(output.relative_to(project_dir(project["id"]))), "eye_contact": eye_meta, "voice": voice_meta}
 
 
+@serialized
 def delete_project(project_id: str) -> bool:
     path = project_dir(project_id)
     if not path.is_dir():
         return False
-    shutil.rmtree(path)
+    project = get_project(project_id)
+    if not project:
+        return False
+    # Keep the manifest until all media has been removed so partial filesystem
+    # failures remain visible and retryable in the project list.
+    for child in path.iterdir():
+        if child.name == "project.json":
+            continue
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+    (path / "project.json").unlink()
+    path.rmdir()
     return True
