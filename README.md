@@ -735,6 +735,12 @@ Both test suites use temporary data folders and an in-memory key store.
 
 ## What's new
 
+**2.0.11** (`v2.0.11`)
+
+- Fixed StoryMaker camera and microphone tracks staying open after leaving preparation or recording; all media tracks are now stopped on unmount.
+- Made StoryMaker follow a step-by-step flow, added clear Final MP4 and Original Recording downloads, and blocked rendering until a recording is saved.
+- Simplified the home launcher into a compact, aligned iPad-style icon grid.
+
 **2.0.10** (`v2.0.10`)
 
 - Added dynamic Gemini API-key rotation. Multiple keys are encrypted/keychain-backed, masked in Settings, tried automatically on quota or authentication errors, and then fall back to the next configured provider.

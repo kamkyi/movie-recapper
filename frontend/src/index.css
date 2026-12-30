@@ -53,6 +53,16 @@ html[data-theme="light"] .input { background: #ffffff; color: #172033; }
   gap: 1rem;
 }
 
+/* Keep the launcher close to an iPad home screen: icon-led, compact, and aligned. */
+.workspace-heading { align-items: center; }
+.workspace-heading h1 { font-size: clamp(1.35rem, 2.5vw, 2rem); letter-spacing: -0.04em; }
+.workspace-kicker, .workspace-subtitle { display: none; }
+.workspace-apps { grid-template-columns: repeat(4, minmax(5.5rem, 7rem)); justify-content: center; gap: 1.2rem 1.5rem; }
+.workspace-app { width: 7rem; padding: .6rem .25rem .8rem; gap: .3rem; }
+.workspace-app-description { display: none; }
+.workspace-app-name { font-size: .78rem; white-space: nowrap; }
+.workspace-app .app-icon { width: 4.5rem; margin-bottom: .2rem; border-radius: 1.25rem; }
+
 .workspace-kicker {
   margin-bottom: .8rem;
   color: #c9bfff;
@@ -210,7 +220,10 @@ html[data-theme="light"] .input { background: #ffffff; color: #172033; }
   .workspace-heading { align-items: start; flex-direction: column; }
   .workspace-status { align-self: start; }
   .workspace-home { padding: 1.25rem; gap: 2rem; }
-  .workspace-apps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .workspace-apps { grid-template-columns: repeat(4, minmax(4.5rem, 1fr)); gap: .4rem; }
+  .workspace-app { width: 100%; }
+  .workspace-app .app-icon { width: 3.8rem; }
+  .workspace-app-name { font-size: .68rem; }
   .workspace-dock { max-width: 100%; flex-wrap: wrap; justify-content: center; }
 }
 
